@@ -2,13 +2,13 @@
 
 | TC | What it tests | Why the AI missed it — tester | AI draft analysis (reference) |
 |---|---|---|---|
-| EXT-01 (G3) | Cart {id 1 ×1} at catalogue price, add id 1 again with `price: 1` → the merged line keeps 30 000 000 | | **Model limitation** — price tampering was tested only on a first add; the model reasons per request and never combined a threat with the merge transition |
-| EXT-02 (G5) | Cart {id 1 ×1}, add `"id": "1"` → never a second line for product 1 | | **Model limitation** — invalid-type classes were applied only to an empty cart; the effect of a wrong type on an *existing* line needs state + type together |
-| EXT-03 (G6) | Cart {id 1 ×2}, add `"quantity": "3"` → `400` or the number 5, never `"23"` | | **Prompt quality / model limitation** — the concatenation risk was seen (SCH-06) but tested with numbers only, which cannot concatenate |
-| EXT-04 (G8) | Body with `quantity` twice (`1` then `-5`) → the line never decreases | | **Model limitation** — the model treats a JSON body as a map, so a repeated key cannot be expressed; only raw text shows it |
-| EXT-05 (G1) | `quantity: "abc"` → `400`, no `NaN` line | | **Prompt quality** — one representative per "wrong type" class (`"2"`); a non-numeric string is a different risk (`NaN`) |
+| EXT-01 (G3) | Cart {id 1 ×1} at catalogue price, add id 1 again with `price: 1` → the merged line keeps 30 000 000 | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Model limitation** — price tampering was tested only on a first add; the model reasons per request and never combined a threat with the merge transition |
+| EXT-02 (G5) | Cart {id 1 ×1}, add `"id": "1"` → never a second line for product 1 | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Model limitation** — invalid-type classes were applied only to an empty cart; the effect of a wrong type on an *existing* line needs state + type together |
+| EXT-03 (G6) | Cart {id 1 ×2}, add `"quantity": "3"` → `400` or the number 5, never `"23"` | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Prompt quality / model limitation** — the concatenation risk was seen (SCH-06) but tested with numbers only, which cannot concatenate |
+| EXT-04 (G8) | Body with `quantity` twice (`1` then `-5`) → the line never decreases | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Model limitation** — the model treats a JSON body as a map, so a repeated key cannot be expressed; only raw text shows it |
+| EXT-05 (G1) | `quantity: "abc"` → `400`, no `NaN` line | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Prompt quality** — one representative per "wrong type" class (`"2"`); a non-numeric string is a different risk (`NaN`) |
 
-*Column "Why the AI missed it — tester": to be written by the tester in their own words. The last column is the AI's draft analysis, kept for reference.*
+*Column "Why the AI missed it — tester" written by the tester (07/12/2026, same sentence as API1). The last column is the AI's draft analysis, kept for reference.*
 
 ## Gap list (AI, Step 8 — produced on the tester's request "Liệt kê gap list")
 Classes / transitions / threats from Steps 1–5, the SRS, or the tester's own "What to cover" list (`HW06_Group_Task_Assignment.md`, written before generation and deliberately not given to the generator) that no case in the audited set (64 executable) covers. The tester chooses which gaps to turn into `EXT` cases.
