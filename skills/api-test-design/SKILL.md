@@ -48,7 +48,7 @@ testcases/build_excel.py                    builds testcases/HW06_TestCases.xlsx
 | Body | Exact JSON, never "some valid body" |
 | Expected_Status / Expected_Result | Observable and checkable. Mark assumptions with `Assumption:` |
 | Postman | `DD` (row goes into `postman/data/api<n>.csv`) or `Flow:<request name>` (sequential request in `API<n>-Flow`) |
-| Source | `AI` or `Human` |
+| Source | `AI` · `Human` (Step 8 extension) · `Audit-fix` (row created when an audited AI row is split or corrected; the original AI row keeps its label and gets Status `Replaced by …` or `Excluded (INVALID)`) |
 | Audit_Label | `VALID` · `INVALID` · `INCOMPLETE` (AI rows only; human rows = `N/A`). **The user decides.** |
 | Status | `Pass` · `Fail` · `Blocked` · `Not executed` |
 

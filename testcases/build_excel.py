@@ -63,8 +63,11 @@ def write_sheet(ws, header, rows):
 
 def summarize(rows):
     ai = [r for r in rows if norm(r.get("Source")) == "ai"]
+    fixes = [r for r in rows if norm(r.get("Source")) == "audit-fix"]
     human = [r for r in rows if norm(r.get("Source")) == "human"]
-    status = [norm(r.get("Status")) for r in rows]
+    # Rows replaced by split rows or excluded as INVALID are not part of the executable set
+    executable = [r for r in rows if norm(r.get("Status")) not in ("replaced", "excluded")]
+    status = [norm(r.get("Status")) for r in executable]
     label = [(r.get("Audit_Label") or "").strip().upper() for r in ai]
     bugs = set()
     for r in rows:
@@ -77,12 +80,13 @@ def summarize(rows):
         label.count("VALID"),
         label.count("INVALID"),
         label.count("INCOMPLETE"),
+        len(fixes),
         len(human),
-        len(rows),
+        len(executable),
         passed + failed,
         passed,
         failed,
-        len(rows) - passed - failed,
+        len(executable) - passed - failed,
         len(bugs),
     ]
 
@@ -92,8 +96,9 @@ def main():
     summary = wb.active
     summary.title = "Summary"
     sum_header = ["API", "Endpoint", "Generated (AI)", "VALID", "INVALID", "INCOMPLETE",
-                  "Added (human)", "Total", "Executed", "Passed", "Failed", "Not executed", "Bugs"]
-    totals = [0] * 11
+                  "Audit-fix rows", "Added (human)", "Executable", "Executed", "Passed", "Failed",
+                  "Not executed / Blocked", "Bugs"]
+    totals = [0] * 12
     sum_rows = []
     for code, endpoint, path in APIS:
         if not path.exists():
