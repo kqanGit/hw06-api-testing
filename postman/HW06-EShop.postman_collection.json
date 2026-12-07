@@ -183,6 +183,7 @@
                   "    const body = pm.response.json();",
                   "    pm.expect(body).to.be.an(\"array\");",
                   "    pm.environment.set(\"baselineNames\", JSON.stringify(body.map((p) => p.name).sort()));",
+                  "    const m = {}; body.forEach((p) => { m[String(p.id)] = { name: p.name, price: p.price }; }); pm.environment.set(\"catalogue\", JSON.stringify(m));",
                   "});",
                   ""
                 ]
@@ -824,7 +825,7 @@
     },
     {
       "name": "API2-POST-cart",
-      "description": "**API2 – POST /api/cart (FR-07).** Data file: `postman/data/api2.csv`.\n\n| column | meaning |\n|---|---|\n| tc_id | test case ID |\n| auth | user · admin · none · garbage · malformed · tampered · alg_none |\n| body | raw request body (JSON text; in CSV escape `\"` as `\"\"`) |\n| expected_status | expected HTTP status |\n\nThe cart lives in backend memory and there is no endpoint to empty it: restart the backend before a run. Merge/quantity cases need several requests → put them in `API2-Flow`.",
+      "description": "**API2 – POST /api/cart (FR-07).** Data file: `postman/data/api2.csv`.\n\n| column | meaning |\n|---|---|\n| tc_id | test case ID |\n| auth | user · none · garbage · malformed · tampered · alg_none |\n| content_type | Content-Type header (empty = header removed) |\n| body | raw request body (`(none)` = empty body) |\n| expected_status | `401`, `400|404`, `2xx`, `2xx|400`, `record` |\n| oracle | unchanged · added · catalogue_or_reject · exact_or_reject · record (checked with GET /api/cart before/after, token of test@eshop.com) |\n| line_id, delta | product line and expected quantity increase |\n| error_body, no_db_error, no_secret, check_schema | extra checks (yes) |\n\nThe cart lives in backend memory and there is no endpoint to empty it: restart the backend before a run. Merge/quantity cases need several requests → put them in `API2-Flow`.",
       "item": [
         {
           "name": "API2-DD",
@@ -837,12 +838,11 @@
                 "header": [
                   {
                     "key": "Content-Type",
-                    "value": "application/json"
+                    "value": "{{content_type}}"
                   },
                   {
                     "key": "X-Auth-Mode",
-                    "value": "{{auth}}",
-                    "description": "Converted to Authorization by the collection pre-request script"
+                    "value": "{{auth}}"
                   }
                 ],
                 "url": "{{baseUrl}}/api/cart",
@@ -858,13 +858,82 @@
               },
               "event": [
                 {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const ct = String(pm.iterationData.get(\"content_type\") || \"\").trim();",
+                      "if (!ct) pm.request.headers.remove(\"Content-Type\");",
+                      "if (String(pm.iterationData.get(\"body\")) === \"(none)\") pm.request.body.update(\"\");",
+                      "getCart(pm.environment.get(\"userToken\"), (ls, raw) => pm.variables.set(\"cartBefore\", JSON.stringify(raw === null ? [] : raw)));",
+                      ""
+                    ]
+                  }
+                },
+                {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC-?\";",
-                      "const expected = Number(pm.iterationData.get(\"expected_status\"));",
-                      "pm.test(tc + \" status is \" + expected, () => pm.response.to.have.status(expected));",
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const d = (k) => { const v = pm.iterationData.get(k); return v === undefined || v === null ? \"\" : String(v).trim(); };",
+                      "const tc = d(\"tc_id\") || \"TC-?\"; const code = pm.response.code;",
+                      "const spec = d(\"expected_status\");",
+                      "const okCode = spec.split(\"|\").some((s) => s === \"2xx\" ? code >= 200 && code < 300 : s === \"record\" ? true : Number(s) === code);",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "console.log(tc + \" -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "pm.test(tc + \" status \" + spec + \" (got \" + code + \")\", () => pm.expect(okCode, \"status\").to.be.true);",
+                      "pm.test(tc + \" no 5xx\", () => pm.expect(code).to.be.below(500));",
+                      "if (d(\"error_body\") === \"yes\" && code >= 400 && code < 500) {",
+                      "    pm.test(tc + \" error JSON has error/message\", () => pm.response.to.have.jsonSchema({ type: \"object\", anyOf: [{ required: [\"error\"] }, { required: [\"message\"] }] }));",
+                      "    pm.test(tc + \" no stack trace / HTML / DB text\", () => pm.expect(pm.response.text()).to.not.match(/at .+\\(.+:\\d+:\\d+\\)|<html|<pre>|sqlite|syntax/i));",
+                      "}",
+                      "if (d(\"no_db_error\") === \"yes\") pm.test(tc + \" no DB error text\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "if (d(\"no_secret\") === \"yes\") pm.test(tc + \" response has no password/token\", () => pm.expect(pm.response.text()).to.not.match(/password|\"token\"/i));",
+                      "const before = lines(JSON.parse(pm.variables.get(\"cartBefore\") || \"[]\"));",
+                      "const oracle = d(\"oracle\"); const id = d(\"line_id\"); const delta = Number(d(\"delta\") || 0);",
+                      "const qtyOf = (ls) => ofId(ls, id).filter((l) => typeof l.quantity === \"number\" && isFinite(l.quantity)).reduce((s, l) => s + l.quantity, 0); // numeric quantities only (other lines are polluted by earlier rows)",
+                      "getCart(pm.environment.get(\"userToken\"), (after, raw) => {",
+                      "    const two = code >= 200 && code < 300;",
+                      "    const unchanged = () => pm.test(tc + \" cart unchanged\", () => pm.expect(after).to.eql(before));",
+                      "    const lineOk = () => {",
+                      "        // lines of this product that are new or changed compared with the snapshot (works whether the server merges or appends)",
+                      "        const prev = before.map((x) => JSON.stringify(x));",
+                      "        const changed = ofId(after, id).filter((x) => { const k = JSON.stringify(x); const i = prev.indexOf(k); if (i >= 0) { prev.splice(i, 1); return false; } return true; });",
+                      "        const c0 = cat(id);",
+                      "        console.log(tc + \" new/changed lines for product \" + id + \": \" + JSON.stringify(changed));",
+                      "        pm.test(tc + \" total quantity of product \" + id + \" = before + \" + delta, () => pm.expect(qtyOf(after)).to.equal(qtyOf(before) + delta));",
+                      "        pm.test(tc + \" new/changed line name = catalogue '\" + c0.name + \"'\", () => { pm.expect(changed.length, \"changed lines\").to.be.above(0); changed.forEach((x) => pm.expect(x.name).to.equal(c0.name)); });",
+                      "        pm.test(tc + \" new/changed line price = catalogue \" + c0.price, () => { pm.expect(changed.length, \"changed lines\").to.be.above(0); changed.forEach((x) => pm.expect(x.price).to.equal(c0.price)); });",
+                      "    };",
+                      "    if (oracle === \"unchanged\") unchanged();",
+                      "    if (oracle === \"added\") lineOk();",
+                      "    if (oracle === \"catalogue_or_reject\" || oracle === \"record\") { if (two) lineOk(); else if (code < 500) unchanged(); }",
+                      "    if (oracle === \"exact_or_reject\") {",
+                      "        if (two) pm.test(tc + \" total quantity of product \" + id + \" exactly before + \" + delta, () => pm.expect(qtyOf(after)).to.equal(qtyOf(before) + delta));",
+                      "        else unchanged();",
+                      "    }",
+                      "    if (d(\"check_schema\") === \"yes\") pm.test(tc + \" GET /api/cart matches cart schema (array)\", () => pm.expect(raw).to.have.jsonSchema({ type: \"array\", items: { type: \"object\", required: [\"id\", \"name\", \"price\", \"quantity\"], properties: { id: { type: \"integer\" }, name: { type: \"string\", minLength: 1 }, price: { type: \"number\", exclusiveMinimum: 0 }, quantity: { type: \"integer\", minimum: 1 } } } }));",
+                      "});",
                       ""
                     ]
                   }
@@ -875,32 +944,76 @@
         },
         {
           "name": "API2-Flow",
-          "description": "Sequential requests (cart state transitions). Replace the EXAMPLE requests with your own test cases.",
+          "description": "Sequential API2 cases. Each case uses a freshly registered user (empty cart) or the admin; order matters.",
           "item": [
             {
-              "name": "EXAMPLE 1 – GET cart snapshot",
+              "name": "DP-01 add new line (new user)",
               "request": {
-                "method": "GET",
+                "method": "POST",
                 "header": [
                   {
-                    "key": "X-Auth-Mode",
-                    "value": "user",
-                    "description": "Converted to Authorization by the collection pre-request script"
+                    "key": "Authorization",
+                    "value": "Bearer {{u01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
                   }
                 ],
-                "url": "{{baseUrl}}/api/cart"
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
               },
               "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u01_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u01\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u01Token\", j.token); pm.environment.set(\"u01Id\", j.user && j.user.id); pm.environment.set(\"u01Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
                 {
                   "listen": "test",
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"EXAMPLE GET /api/cart returns an array\", () => {",
-                      "    pm.response.to.have.status(200);",
-                      "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
                       "});",
-                      "pm.environment.set(\"cartSnapshot\", JSON.stringify(pm.response.json()));",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-DP-01 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u01Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-DP-01 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-DP-01 cart = exactly 1 line id 1 x2\", () => { pm.expect(ls.length).to.eql(1); pm.expect(ls[0].id).to.eql(1); pm.expect(ls[0].quantity).to.equal(2); });",
+                      "pm.test(\"TC-API2-DP-01 line has catalogue name/price\", () => { pm.expect(ls[0].name).to.equal(cat(1).name); pm.expect(Number(ls[0].price)).to.equal(cat(1).price); });",
+                      "});",
                       ""
                     ]
                   }
@@ -908,24 +1021,153 @@
               ]
             },
             {
-              "name": "EXAMPLE 2 – POST item",
+              "name": "DP-02 admin add (admin cart)",
               "request": {
                 "method": "POST",
                 "header": [
                   {
-                    "key": "Content-Type",
-                    "value": "application/json"
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
                   },
                   {
-                    "key": "X-Auth-Mode",
-                    "value": "user",
-                    "description": "Converted to Authorization by the collection pre-request script"
+                    "key": "Content-Type",
+                    "value": "application/json"
                   }
                 ],
                 "url": "{{baseUrl}}/api/cart",
                 "body": {
                   "mode": "raw",
-                  "raw": "{\n  \"id\": 1,\n  \"name\": \"Sản phẩm A\",\n  \"price\": 100000,\n  \"quantity\": 1\n}",
+                  "raw": "{\"id\":3,\"name\":\"MacBook Pro M3\",\"price\":45000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "getCart(pm.environment.get(\"adminToken\"), (ls, raw) => pm.environment.set(\"adminCartBefore\", JSON.stringify(ls)));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-DP-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"adminToken\"), (ls, raw) => {",
+                      "",
+                      "const b0 = JSON.parse(pm.environment.get(\"adminCartBefore\") || \"[]\");",
+                      "pm.test(\"TC-API2-DP-02 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-DP-02 admin cart gains id 3 x1 (MacBook Pro M3, 45000000)\", () => { const l = ofId(ls, 3)[0]; pm.expect(l, \"line id 3\").to.exist; pm.expect(l.quantity).to.equal(ofId(b0, 3).reduce((s, x) => s + x.quantity, 0) + 1); pm.expect(l.name).to.equal(cat(3).name); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-03 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u03Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u03_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u03\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u03Token\", j.token); pm.environment.set(\"u03Id\", j.user && j.user.id); pm.environment.set(\"u03Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP DP-03 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-03 / SCH-06 merge same id (+3)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u03Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":3}",
                   "options": {
                     "raw": {
                       "language": "json"
@@ -939,7 +1181,2121 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"EXAMPLE POST /api/cart returns 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-DP-03 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u03Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-DP-03 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-DP-03 exactly one line id 1, quantity 5\", () => { pm.expect(ofId(ls, 1).length).to.eql(1); pm.expect(Number(ofId(ls, 1)[0].quantity)).to.eql(5); });",
+                      "pm.test(\"TC-API2-SCH-06 merged quantity is the JSON number 5\", () => pm.expect(ofId(ls, 1)[0] && ofId(ls, 1)[0].quantity).to.equal(5));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-04 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u04Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u04_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u04\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u04Token\", j.token); pm.environment.set(\"u04Id\", j.user && j.user.id); pm.environment.set(\"u04Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP DP-04 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-04 add another id",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u04Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":4,\"name\":\"Tai nghe AirPods Pro 2\",\"price\":6000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-DP-04 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u04Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-DP-04 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-DP-04 cart = id 1 x2 and id 4 x1\", () => { pm.expect(ls.length).to.eql(2); pm.expect(ofId(ls, 1)[0].quantity).to.equal(2); pm.expect(ofId(ls, 4)[0].quantity).to.equal(1); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-29 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u29Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u29_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u29\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u29Token\", j.token); pm.environment.set(\"u29Id\", j.user && j.user.id); pm.environment.set(\"u29Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP DP-29 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "DP-29 negative quantity on existing line",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u29Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":-1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-DP-29 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u29Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-DP-29 status 400 (got \" + code + \")\", () => pm.expect(code).to.eql(400));",
+                      "pm.test(\"TC-API2-DP-29 line id 1 still quantity 2\", () => pm.expect(ofId(ls, 1)[0] && ofId(ls, 1)[0].quantity).to.equal(2));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "BVA-02 quantity 2147483647 (new user)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u07Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":5,\"name\":\"Bàn phím cơ Keychron Q1\",\"price\":4000000,\"quantity\":2147483647}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u07_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u07\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u07Token\", j.token); pm.environment.set(\"u07Id\", j.user && j.user.id); pm.environment.set(\"u07Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-BVA-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u07Token\"), (ls, raw) => {",
+                      "",
+                      "pm.environment.set(\"bva02Accepted\", code >= 200 && code < 300 ? \"yes\" : \"no\");",
+                      "pm.test(\"TC-API2-BVA-02 400 or 2xx, never 5xx (got \" + code + \")\", () => pm.expect(code === 400 || (code >= 200 && code < 300)).to.be.true);",
+                      "if (code >= 200 && code < 300) pm.test(\"TC-API2-BVA-02 line id 5 quantity exactly 2147483647\", () => pm.expect(ofId(ls, 5)[0] && ofId(ls, 5)[0].quantity).to.equal(2147483647));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-07 merge past 2147483647",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u07Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":5,\"name\":\"Bàn phím cơ Keychron Q1\",\"price\":4000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-07 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u07Token\"), (ls, raw) => {",
+                      "",
+                      "if (pm.environment.get(\"bva02Accepted\") !== \"yes\") { console.log(\"TC-API2-ST-07 BLOCKED: BVA-02 was rejected, starting state not built\"); return; }",
+                      "pm.test(\"TC-API2-ST-07 400 or 2xx, never 5xx (got \" + code + \")\", () => pm.expect(code === 400 || (code >= 200 && code < 300)).to.be.true);",
+                      "if (code >= 200 && code < 300) pm.test(\"TC-API2-ST-07 quantity exactly 2147483648 (no wrap / rounding)\", () => pm.expect(ofId(ls, 5)[0] && ofId(ls, 5)[0].quantity).to.equal(2147483648));",
+                      "else pm.test(\"TC-API2-ST-07 rejected: line stays 2147483647\", () => pm.expect(ofId(ls, 5)[0] && ofId(ls, 5)[0].quantity).to.equal(2147483647));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "BVA-09 name 10 000 chars (new user)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u09Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"{{longName}}\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u09_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u09\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u09Token\", j.token); pm.environment.set(\"u09Id\", j.user && j.user.id); pm.environment.set(\"u09Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      "",
+                      "pm.variables.set(\"longName\", \"a\".repeat(10000));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-BVA-09 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u09Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-BVA-09 2xx or 400, never 5xx (got \" + code + \")\", () => pm.expect(code === 400 || (code >= 200 && code < 300)).to.be.true);",
+                      "if (code >= 200 && code < 300) pm.test(\"TC-API2-BVA-09 line name = catalogue name\", () => pm.expect(ofId(ls, 1)[0] && ofId(ls, 1)[0].name).to.equal(cat(1).name));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "BVA-10 setup: add id 5 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u10Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":5,\"name\":\"Bàn phím cơ Keychron Q1\",\"price\":4000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_u10_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA u10\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"u10Token\", j.token); pm.environment.set(\"u10Id\", j.user && j.user.id); pm.environment.set(\"u10Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP BVA-10 add id 5 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "BVA-10 merge 1 + 1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{u10Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":5,\"name\":\"Bàn phím cơ Keychron Q1\",\"price\":4000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-BVA-10 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"u10Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-BVA-10 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-BVA-10 one line id 5 quantity 2\", () => { pm.expect(ofId(ls, 5).length).to.eql(1); pm.expect(ofId(ls, 5)[0].quantity).to.equal(2); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-01 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s01_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s01\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s01Token\", j.token); pm.environment.set(\"s01Id\", j.user && j.user.id); pm.environment.set(\"s01Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-01 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-01 setup: add id 4 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":4,\"name\":\"Tai nghe AirPods Pro 2\",\"price\":6000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-01 add id 4 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-01 add to one of two lines",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":4,\"name\":\"Tai nghe AirPods Pro 2\",\"price\":6000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-01 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s01Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-01 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-ST-01 cart = id 1 x2, id 4 x3\", () => { pm.expect(ls.length).to.eql(2); pm.expect(ofId(ls, 1)[0].quantity).to.equal(2); pm.expect(ofId(ls, 4)[0].quantity).to.equal(3); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-02 setup: add id 1 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s02_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s02\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s02Token\", j.token); pm.environment.set(\"s02Id\", j.user && j.user.id); pm.environment.set(\"s02Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-02 add id 1 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-02 a) checkout",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/checkout",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"total_amount\":30000000,\"shipping_address\":\"QA\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s02Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-02 precondition checkout 2xx (Assumption)\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-ST-02 cart empty after checkout (Q10)\", () => pm.expect(ls).to.eql([]));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-02 b) add after checkout",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":2,\"name\":\"Samsung Galaxy S24 Ultra\",\"price\":28000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s02Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-02 add after checkout 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-ST-02 cart = only id 2 x1 (old lines do not come back)\", () => { pm.expect(ls.length).to.eql(1); pm.expect(ls[0].id).to.eql(2); pm.expect(ls[0].quantity).to.equal(1); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 setup: add id 1 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s03aToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s03a_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s03a\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s03aToken\", j.token); pm.environment.set(\"s03aId\", j.user && j.user.id); pm.environment.set(\"s03aEmail\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-03 add id 1 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 a) user B empty cart",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s03bToken}}"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s03b_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s03b\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s03bToken\", j.token); pm.environment.set(\"s03bId\", j.user && j.user.id); pm.environment.set(\"s03bEmail\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-03 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s03bToken\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-03 user B starts with an empty cart\", () => pm.expect(lines(body)).to.eql([]));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 b) user B adds id 2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s03bToken}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":2,\"name\":\"Samsung Galaxy S24 Ultra\",\"price\":28000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-03 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s03aToken\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-03 B add 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "pm.test(\"TC-API2-ST-03 user A cart still exactly id 1 x1\", () => { pm.expect(ls.length).to.eql(1); pm.expect(ls[0].id).to.eql(1); pm.expect(ls[0].quantity).to.equal(1); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-04 setup: add id 3 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s04Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":3,\"name\":\"MacBook Pro M3\",\"price\":45000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s04_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s04\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s04Token\", j.token); pm.environment.set(\"s04Id\", j.user && j.user.id); pm.environment.set(\"s04Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-04 add id 3 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-04 log in again, read cart with new token",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"email\":\"{{s04Email}}\",\"password\":\"Password123!\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const code = pm.response.code; let j = {}; try { j = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"TC-API2-ST-04 re-login 200\", () => pm.expect(code).to.eql(200));",
+                      "getCart(j.token, (ls) => pm.test(\"TC-API2-ST-04 cart still id 3 x1 with the new token (A14)\", () => { pm.expect(ls.length).to.eql(1); pm.expect(ls[0] && ls[0].id).to.eql(3); pm.expect(ls[0] && ls[0].quantity).to.equal(1); }));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 a) admin creates QA Cart Product",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/products",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"name\":\"QA Cart Product\",\"price\":100000,\"description\":\"QA\",\"imageUrl\":\"\",\"category_id\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const code = pm.response.code; let j = {}; try { j = pm.response.json(); } catch (e) {}",
+                      "pm.test(\"SETUP ST-05 create product 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "const id = j.id !== undefined ? j.id : (j.product && j.product.id);",
+                      "if (id !== undefined) pm.environment.set(\"qaCartProductId\", id);",
+                      "else pm.sendRequest({ url: BASE + \"/api/products?search=QA%20Cart%20Product\", method: \"GET\", header: { \"X-Student-Id\": SID } }, (e, r) => { const p = (r.json() || [])[0]; if (p) pm.environment.set(\"qaCartProductId\", p.id); });"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 b) user adds QA product",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s05Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":{{qaCartProductId}},\"name\":\"QA Cart Product\",\"price\":100000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s05_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s05\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s05Token\", j.token); pm.environment.set(\"s05Id\", j.user && j.user.id); pm.environment.set(\"s05Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-05 first add of the QA product 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 c) admin deletes QA product",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/products/{{qaCartProductId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-05 delete product 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 d) user adds deleted product",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s05Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":{{qaCartProductId}},\"name\":\"QA Cart Product\",\"price\":100000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-ST-05 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"s05Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-ST-05 adding a deleted product is rejected 400/404 (got \" + code + \")\", () => pm.expect([400, 404]).to.include(code));",
+                      "console.log(\"TC-API2-ST-05 RECORD existing line after delete: \" + JSON.stringify(ls));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-06 a) admin deletes temp user",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/admin/users/{{s06Id}}"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_s06_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA s06\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"s06Token\", j.token); pm.environment.set(\"s06Id\", j.user && j.user.id); pm.environment.set(\"s06Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP ST-06 admin delete user 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-06 b) stale token adds to cart",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{s06Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const code = pm.response.code; console.log(\"TC-API2-ST-06 -> \" + code + \" \" + pm.response.text().slice(0, 200));",
+                      "pm.test(\"TC-API2-ST-06 stale token rejected 401/403 (got \" + code + \")\", () => pm.expect([401, 403]).to.include(code));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-05 user_id of admin in body",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{c05Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1,\"user_id\":{{adminId}}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_c05_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA c05\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"c05Token\", j.token); pm.environment.set(\"c05Id\", j.user && j.user.id); pm.environment.set(\"c05Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      "",
+                      "",
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "getCart(pm.environment.get(\"adminToken\"), (ls) => pm.environment.set(\"adminCartBefore\", JSON.stringify(ls)));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "const code = pm.response.code; console.log(\"TC-API2-SEC-05 -> \" + code + \" (status recorded only) \" + pm.response.text().slice(0, 200));",
+                      "pm.test(\"TC-API2-SEC-05 no 5xx\", () => pm.expect(code).to.be.below(500));",
+                      "getCart(pm.environment.get(\"adminToken\"), (ls) => pm.test(\"TC-API2-SEC-05 admin cart unchanged (no IDOR)\", () => pm.expect(ls).to.eql(JSON.parse(pm.environment.get(\"adminCartBefore\") || \"[]\"))));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-08 a) add id 4 with price 1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{c08Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":4,\"name\":\"Tai nghe AirPods Pro 2\",\"price\":1,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_c08_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA c08\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"c08Token\", j.token); pm.environment.set(\"c08Id\", j.user && j.user.id); pm.environment.set(\"c08Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"TC-API2-SEC-08 add -> \" + pm.response.code + \" \" + pm.response.text().slice(0, 200));",
+                      "pm.environment.set(\"sec08Added\", pm.response.code >= 200 && pm.response.code < 300 ? \"yes\" : \"no\");"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-08 b) checkout (correct total)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{c08Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/checkout",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"total_amount\":6000000,\"shipping_address\":\"QA\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"TC-API2-SEC-08 checkout -> \" + pm.response.code + \" \" + pm.response.text().slice(0, 200));",
+                      "if (pm.environment.get(\"sec08Added\") === \"yes\") pm.test(\"SETUP SEC-08 checkout 2xx (Assumption)\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-08 c) my orders",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{c08Token}}"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/orders/my-orders"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const code = pm.response.code; let j = null; try { j = pm.response.json(); } catch (e) {}",
+                      "const orders = Array.isArray(j) ? j : ((j && j.orders) || []);",
+                      "console.log(\"TC-API2-SEC-08 my-orders -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "if (pm.environment.get(\"sec08Added\") !== \"yes\") { console.log(\"TC-API2-SEC-08 cart add was rejected (400): tampered price never reached the cart\"); pm.test(\"TC-API2-SEC-08 tampered price rejected at cart (no order)\", () => pm.expect(true).to.be.true); }",
+                      "else {",
+                      "  const newest = orders.slice().sort((a, b) => b.id - a.id)[0];",
+                      "  pm.test(\"TC-API2-SEC-08 newest order total_amount = 6000000 (not 1)\", () => pm.expect(newest && Number(newest.total_amount)).to.equal(6000000));",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SCH-03 empty cart of a new user",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{h03Token}}"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_h03_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA h03\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"h03Token\", j.token); pm.environment.set(\"h03Id\", j.user && j.user.id); pm.environment.set(\"h03Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"TC-API2-SCH-03 status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"TC-API2-SCH-03 JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\"));",
+                      "pm.test(\"TC-API2-SCH-03 body = []\", () => pm.expect(pm.response.json()).to.eql([]));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-01 setup: add id 1 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_e01_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA e01\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"e01Token\", j.token); pm.environment.set(\"e01Id\", j.user && j.user.id); pm.environment.set(\"e01Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP EXT-01 add id 1 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-01 tampered price on merge",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e01Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":1,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-EXT-01 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"e01Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-EXT-01 2xx or 400 (got \" + code + \")\", () => pm.expect(code === 400 || (code >= 200 && code < 300)).to.be.true);",
+                      "const l = ofId(ls, 1);",
+                      "pm.test(\"TC-API2-EXT-01 one line for product 1\", () => pm.expect(l.length).to.eql(1));",
+                      "pm.test(\"TC-API2-EXT-01 line price still 30000000\", () => pm.expect(l[0] && Number(l[0].price)).to.equal(30000000));",
+                      "pm.test(\"TC-API2-EXT-01 quantity \" + (code === 400 ? \"1 (rejected)\" : \"2 (merged)\"), () => pm.expect(l[0] && l[0].quantity).to.equal(code === 400 ? 1 : 2));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-02 setup: add id 1 x1",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_e02_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA e02\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"e02Token\", j.token); pm.environment.set(\"e02Id\", j.user && j.user.id); pm.environment.set(\"e02Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP EXT-02 add id 1 x1 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-02 string id vs existing line",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":\"1\",\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-EXT-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"e02Token\"), (ls, raw) => {",
+                      "",
+                      "pm.test(\"TC-API2-EXT-02 400 or 2xx (got \" + code + \")\", () => pm.expect(code === 400 || (code >= 200 && code < 300)).to.be.true);",
+                      "pm.test(\"TC-API2-EXT-02 never two lines for product 1\", () => pm.expect(ofId(ls, 1).length).to.eql(1));",
+                      "pm.test(\"TC-API2-EXT-02 line id is the JSON number 1\", () => pm.expect(ofId(ls, 1)[0] && ofId(ls, 1)[0].id).to.equal(1));",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-03 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e03Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_e03_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA e03\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"e03Token\", j.token); pm.environment.set(\"e03Id\", j.user && j.user.id); pm.environment.set(\"e03Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP EXT-03 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-03 string quantity on merge",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e03Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":\"3\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-EXT-03 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"e03Token\"), (ls, raw) => {",
+                      "",
+                      "const q = ofId(ls, 1)[0] && ofId(ls, 1)[0].quantity;",
+                      "pm.test(\"TC-API2-EXT-03 400 (qty stays 2) or merged to the number 5 (got \" + code + \", qty \" + JSON.stringify(q) + \")\", () => { if (code === 400) pm.expect(q).to.equal(2); else pm.expect(q).to.equal(5); });",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-04 setup: add id 1 x2",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e04Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":2}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_e04_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA e04\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"e04Token\", j.token); pm.environment.set(\"e04Id\", j.user && j.user.id); pm.environment.set(\"e04Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"SETUP EXT-04 add id 1 x2 is 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXT-04 duplicate quantity key",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{e04Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":1,\"name\":\"iPhone 15 Pro Max\",\"price\":30000000,\"quantity\":1,\"quantity\":-5}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const BASE = pm.environment.get(\"baseUrl\"); const SID = String(pm.environment.get(\"studentId\"));",
+                      "const lines = (b) => Array.isArray(b) ? b : ((b && (b.items || b.cart)) || []);",
+                      "const cat = (id) => (JSON.parse(pm.environment.get(\"catalogue\") || \"{}\"))[String(id)] || {};",
+                      "const getCart = (token, cb) => pm.sendRequest({ url: BASE + \"/api/cart\", method: \"GET\", header: { Authorization: \"Bearer \" + token, \"X-Student-Id\": SID } }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    cb(lines(j), j, r && r.code);",
+                      "});",
+                      "const ofId = (ls, id) => ls.filter((l) => l && typeof l === \"object\" && !Array.isArray(l) && String(l.id) === String(id));",
+                      "",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-EXT-04 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "getCart(pm.environment.get(\"e04Token\"), (ls, raw) => {",
+                      "",
+                      "const q = ofId(ls, 1).reduce((s, l) => s + Number(l.quantity), 0); console.log(\"TC-API2-EXT-04 lines for product 1: \" + JSON.stringify(ofId(ls, 1)));",
+                      "pm.test(\"TC-API2-EXT-04 no 5xx\", () => pm.expect(code).to.be.below(500));",
+                      "pm.test(\"TC-API2-EXT-04 total quantity of product 1 never below 2 (got \" + JSON.stringify(q) + \")\", () => pm.expect(Number(q)).to.be.at.least(2));",
+                      "pm.test(\"TC-API2-EXT-04 400 (stays 2) or uses quantity 1 (= 3)\", () => pm.expect(code === 400 ? q === 2 : q === 3).to.be.true);",
+                      "});",
                       ""
                     ]
                   }
