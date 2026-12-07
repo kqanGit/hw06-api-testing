@@ -164,6 +164,31 @@
               }
             }
           ]
+        },
+        {
+          "name": "Baseline product list",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SETUP baseline product list is 200 + array\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.be.an(\"array\");",
+                  "    pm.environment.set(\"baselineNames\", JSON.stringify(body.map((p) => p.name).sort()));",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
         }
       ]
     },
@@ -179,7 +204,12 @@
               "name": "DD GET /api/products",
               "request": {
                 "method": "GET",
-                "header": [],
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "{{auth}}"
+                  }
+                ],
                 "url": "{{baseUrl}}/api/products{{query}}"
               },
               "event": [
@@ -188,38 +218,48 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC-?\";",
-                      "const expected = Number(pm.iterationData.get(\"expected_status\"));",
-                      "pm.test(tc + \" status is \" + expected, () => pm.response.to.have.status(expected));",
+                      "const d = (k) => { const v = pm.iterationData.get(k); return v === undefined || v === null ? \"\" : String(v).trim(); };",
+                      "const tc = d(\"tc_id\") || \"TC-?\";",
+                      "const allowed = d(\"expected_status\").split(\"|\").map(Number);",
+                      "const code = pm.response.code;",
                       "",
-                      "const schema = {",
-                      "    type: \"array\",",
-                      "    items: {",
-                      "        type: \"object\",",
-                      "        required: [\"id\", \"name\", \"price\", \"description\", \"imageUrl\", \"category_id\"],",
-                      "        properties: {",
-                      "            id: { type: \"integer\" },",
-                      "            name: { type: \"string\" },",
-                      "            price: { type: \"number\", exclusiveMinimum: 0 },",
-                      "            description: { type: [\"string\", \"null\"] },",
-                      "            imageUrl: { type: [\"string\", \"null\"] },",
-                      "            category_id: { type: \"integer\" }",
-                      "        }",
-                      "    }",
-                      "};",
-                      "if (pm.response.code === 200) {",
-                      "    if (String(pm.iterationData.get(\"check_schema\")).toLowerCase() === \"yes\") {",
-                      "        pm.test(tc + \" response matches product-list schema\", () => pm.response.to.have.jsonSchema(schema));",
-                      "    }",
-                      "    const count = String(pm.iterationData.get(\"expect_count\") || \"any\").trim();",
-                      "    const items = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
-                      "    if (count === \"0\") pm.test(tc + \" returns an empty array\", () => pm.expect(items).to.be.an(\"array\").that.is.empty);",
-                      "    if (count === \">=1\") pm.test(tc + \" returns at least one product\", () => pm.expect(items).to.be.an(\"array\").that.is.not.empty);",
-                      "    const contains = pm.iterationData.get(\"expect_name_contains\");",
-                      "    if (contains) pm.test(tc + \" every name contains \\\"\" + contains + \"\\\"\", () => {",
-                      "        items.forEach((p) => pm.expect(String(p.name).toLowerCase()).to.include(String(contains).toLowerCase()));",
-                      "    });",
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(tc + \" status in [\" + allowed.join(\",\") + \"] (got \" + code + \")\", () => pm.expect(allowed).to.include(code));",
+                      "pm.test(tc + \" no 5xx\", () => pm.expect(code).to.be.below(500));",
+                      "const expect = d(\"expect\");",
+                      "if (code === 200) {",
+                      "    pm.test(tc + \" Content-Type is JSON\", () => pm.expect(pm.response.headers.get(\"Content-Type\") || \"\").to.include(\"application/json\"));",
+                      "    if (expect !== \"error\") pm.test(tc + \" body is a JSON array\", () => pm.expect(body).to.be.an(\"array\"));",
                       "}",
+                      "console.log(tc + \" -> \" + code + \" names=\" + JSON.stringify(Array.isArray(body) ? names(body) : body));",
+                      "if (expect === \"all\") {",
+                      "    pm.test(tc + \" returns the full catalogue (= baseline)\", () => pm.expect(names(body)).to.eql(baseline()));",
+                      "    if (d(\"count\")) pm.test(tc + \" count = \" + d(\"count\"), () => pm.expect((body || []).length).to.eql(Number(d(\"count\"))));",
+                      "}",
+                      "if (expect === \"empty\") pm.test(tc + \" returns []\", () => pm.expect(body).to.eql([]));",
+                      "if (expect === \"exact\") {",
+                      "    const want = d(\"names\").split(\"|\").map((s) => s.trim()).sort();",
+                      "    pm.test(tc + \" returns exactly \" + JSON.stringify(want), () => pm.expect(names(body)).to.eql(want));",
+                      "}",
+                      "if (expect === \"error\") {",
+                      "    const errSchema = { type: \"object\", anyOf: [{ required: [\"error\"] }, { required: [\"message\"] }] };",
+                      "    pm.test(tc + \" error body has error/message\", () => pm.response.to.have.jsonSchema(errSchema));",
+                      "    pm.test(tc + \" no stack trace / HTML error page\", () => pm.expect(pm.response.text()).to.not.match(/at .+\\(.+:\\d+:\\d+\\)|<html|<pre>/i));",
+                      "}",
+                      "if (d(\"no_db_error\") === \"yes\") noDbError(tc);",
+                      "if (d(\"check_schema\") === \"yes\" && code === 200) {",
+                      "    const schema = { type: \"array\", items: { type: \"object\", additionalProperties: false,",
+                      "        required: [\"id\", \"name\", \"price\", \"description\", \"imageUrl\", \"category_id\"],",
+                      "        properties: { id: { type: \"integer\" }, name: { type: \"string\", minLength: 1 }, price: { type: \"number\", exclusiveMinimum: 0 },",
+                      "            description: { type: [\"string\", \"null\"] }, imageUrl: { type: [\"string\", \"null\"] }, category_id: { type: \"integer\" } } } };",
+                      "    pm.test(tc + \" matches product-list schema (additionalProperties false)\", () => pm.response.to.have.jsonSchema(schema));",
+                      "}",
+                      "if (d(\"unique_ids\") === \"yes\") pm.test(tc + \" ids are unique\", () => { const ids = (body || []).map((p) => p.id); pm.expect(new Set(ids).size).to.eql(ids.length); });",
+                      "if (d(\"no_user_data\") === \"yes\") pm.test(tc + \" no user data leaked (@ / password / role)\", () => pm.expect(pm.response.text()).to.not.match(/@|password|\"role\"/i));",
                       ""
                     ]
                   }
@@ -230,10 +270,116 @@
         },
         {
           "name": "API1-Flow",
-          "description": "Sequential requests (consistency / multi-request cases). Replace the EXAMPLE with your own test cases; start every assertion name with the TC ID.",
+          "description": "Sequential API1 cases: DP-17, BVA-06, ST-01..05, SCH-04, SEC-05 (SEC-05 last: destructive payload).",
           "item": [
             {
-              "name": "EXAMPLE – list all products",
+              "name": "DP-17 search 10 000 chars",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search={{longQ}}"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set(\"longQ\", \"a\".repeat(10000));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-DP-17 status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"TC-API1-DP-17 returns []\", () => pm.expect(body).to.eql([]));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "BVA-06 search 100 000 chars",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search={{hugeQ}}"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.variables.set(\"hugeQ\", \"a\".repeat(100000));"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "const code = pm.response ? pm.response.code : undefined;",
+                      "console.log(\"TC-API1-BVA-06 -> \" + (code === undefined ? \"no HTTP response (connection closed by server)\" : code));",
+                      "// Audit-fix (CHECKPOINT 8): a server that refuses the oversized request by closing the connection is acceptable;",
+                      "// the next request (ST-01) proves the server is still alive.",
+                      "pm.test(\"TC-API1-BVA-06 rejected (414/431/connection closed) or 200 with [] (got \" + code + \")\", () => {",
+                      "    if (code === undefined) return;",
+                      "    pm.expect([200, 414, 431]).to.include(code);",
+                      "    if (code === 200) pm.expect(body).to.eql([]);",
+                      "});",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-01 a) search Pro x3",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=Pro"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "const n = Number(pm.environment.get(\"st01Count\") || 0) + 1;",
+                      "pm.environment.set(\"st01Count\", n);",
+                      "pm.test(\"TC-API1-ST-01 search Pro #\" + n + \" returns 200\", () => pm.response.to.have.status(200));",
+                      "if (n < 3) postman.setNextRequest(\"ST-01 a) search Pro x3\");",
+                      "",
+                      "if (n === 1) pm.test(\"TC-API1-BVA-06 server alive after oversized request\", () => pm.expect(pm.response.code).to.be.below(500));"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-01 b) list unchanged after searches",
               "request": {
                 "method": "GET",
                 "header": [],
@@ -245,11 +391,427 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"EXAMPLE status 200 and JSON array\", () => {",
-                      "    pm.response.to.have.status(200);",
-                      "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.environment.unset(\"st01Count\");",
+                      "pm.test(\"TC-API1-ST-01 full list still equals baseline after 3 searches\", () => pm.expect(names(body)).to.eql(baseline()));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-02 a) search Pro (first)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=Pro"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.environment.set(\"st02First\", pm.response.text());",
+                      "pm.test(\"TC-API1-ST-02 first search 200\", () => pm.response.to.have.status(200));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-02 b) search Pro (second)",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=Pro"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"TC-API1-ST-02 second response identical to first\", () => pm.expect(pm.response.text()).to.eql(pm.environment.get(\"st02First\")));",
+                      "pm.environment.unset(\"st02First\");",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 a) admin creates QA product",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/products",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA Product 07122026\",\n  \"price\": 100000,\n  \"description\": \"QA\",\n  \"imageUrl\": \"\",\n  \"category_id\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "console.log(\"TC-API1-ST-03 precondition POST -> \" + pm.response.code + \" \" + pm.response.text());",
+                      "pm.test(\"TC-API1-ST-03 precondition POST /api/products is 2xx (Assumption)\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      "if (body && body.id !== undefined) pm.environment.set(\"qaProductId\", body.id);",
+                      "else if (body && body.product && body.product.id !== undefined) pm.environment.set(\"qaProductId\", body.product.id);",
+                      "else pm.environment.unset(\"qaProductId\");",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 b) list has baseline + 1",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "const qa = (body || []).find((p) => p.name === \"QA Product 07122026\");",
+                      "if (qa && !pm.environment.get(\"qaProductId\")) pm.environment.set(\"qaProductId\", qa.id);",
+                      "pm.test(\"TC-API1-ST-03 list = baseline + QA product\", () => pm.expect(names(body)).to.eql(baseline().concat([\"QA Product 07122026\"]).sort()));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-03 c) search new product",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=QA%20Product%2007122026"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-ST-03 search returns exactly the new product\", () => pm.expect(names(body)).to.eql([\"QA Product 07122026\"]));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-04 a) admin renames QA product",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/products/{{qaProductId}}",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA Renamed 07122026\",\n  \"price\": 100000,\n  \"description\": \"QA\",\n  \"imageUrl\": \"\",\n  \"category_id\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"TC-API1-ST-04 precondition PUT -> \" + pm.response.code + \" \" + pm.response.text());",
+                      "pm.test(\"TC-API1-ST-04 precondition PUT /api/products/:id is 2xx (Assumption)\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-04 b) old name not found",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=QA%20Product%2007122026"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-ST-04 old name returns []\", () => pm.expect(body).to.eql([]));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-04 c) new name found",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=QA%20Renamed%2007122026"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-ST-04 new name returns exactly the renamed product\", () => pm.expect(names(body)).to.eql([\"QA Renamed 07122026\"]));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 a) admin deletes QA product",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "admin"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/products/{{qaProductId}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "console.log(\"TC-API1-ST-05 precondition DELETE -> \" + pm.response.code + \" \" + pm.response.text());",
+                      "pm.test(\"TC-API1-ST-05 precondition DELETE /api/products/:id is 2xx (Assumption)\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 b) list back to baseline",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-ST-05 list equals baseline again\", () => pm.expect(names(body)).to.eql(baseline()));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "ST-05 c) deleted product not found",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=QA%20Renamed%2007122026"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-ST-05 deleted product search returns []\", () => pm.expect(body).to.eql([]));",
+                      "pm.environment.unset(\"qaProductId\");",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SCH-04 a) categories",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/categories"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-SCH-04 precondition GET /api/categories 200\", () => pm.response.to.have.status(200));",
+                      "pm.environment.set(\"categoryIds\", JSON.stringify((body || []).map((c) => c.id)));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SCH-04 b) every category_id exists",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "const ids = JSON.parse(pm.environment.get(\"categoryIds\") || \"[]\");",
+                      "pm.test(\"TC-API1-SCH-04 every product.category_id is an existing category id\", () => {",
+                      "    (body || []).forEach((p) => pm.expect(ids, p.name).to.include(p.category_id));",
                       "});",
-                      "pm.environment.set(\"productCount\", pm.response.json().length);",
+                      "pm.environment.unset(\"categoryIds\");",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-05 a) DROP TABLE payload",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products?search=%27%3B%20DROP%20TABLE%20products%3B--"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-SEC-05 status 200\", () => pm.response.to.have.status(200));",
+                      "pm.test(\"TC-API1-SEC-05 returns []\", () => pm.expect(body).to.eql([]));",
+                      "noDbError(\"TC-API1-SEC-05\");",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "SEC-05 b) table still intact",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const names = (a) => (Array.isArray(a) ? a : []).map((p) => p && p.name).sort();",
+                      "const baseline = () => JSON.parse(pm.environment.get(\"baselineNames\") || \"[]\");",
+                      "let body = null; try { body = pm.response.json(); } catch (e) {}",
+                      "const noDbError = (tc) => pm.test(tc + \" no DB error text in body\", () => pm.expect(pm.response.text()).to.not.match(/sql|syntax|sqlite/i));",
+                      "",
+                      "pm.test(\"TC-API1-SEC-05 product list still equals baseline\", () => pm.expect(names(body)).to.eql(baseline()));",
                       ""
                     ]
                   }
