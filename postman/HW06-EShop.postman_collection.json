@@ -1,0 +1,659 @@
+{
+  "info": {
+    "name": "HW06 – EShop API Testing (23120337)",
+    "description": "HW06 – API Testing on EShop. Folders: 00-Setup (logins), API1/2/3 each with -DD (data-driven, Collection Runner + CSV) and -Flow (sequential state cases), CI-Smoke (GitHub Actions). The collection pre-request script adds X-Student-Id to every request and converts X-Auth-Mode into an Authorization header.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// ===== HW06 – collection-level pre-request script (runs before EVERY request) =====",
+          "// 1) Mandatory header X-Student-Id (HW06 §6 step 4, §11 anti-cheat evidence)",
+          "const studentId = pm.environment.get(\"studentId\") || pm.collectionVariables.get(\"studentId\");",
+          "pm.request.headers.upsert({ key: \"X-Student-Id\", value: String(studentId) });",
+          "console.log(\"X-Student-Id: \" + studentId + \" | \" + pm.request.method + \" \" + pm.variables.replaceIn(pm.request.url.toString()));",
+          "",
+          "// 2) Auth modes: a request declares header  X-Auth-Mode: <mode>  (or {{auth}} from the data file).",
+          "//    The header is removed and replaced by the matching Authorization header.",
+          "//    Modes: user | admin | temp | none | garbage | malformed | tampered | alg_none",
+          "const modeHeader = pm.request.headers.get(\"X-Auth-Mode\");",
+          "if (modeHeader !== undefined && modeHeader !== null) {",
+          "    const mode = String(pm.variables.replaceIn(modeHeader)).trim().toLowerCase();",
+          "    pm.request.headers.remove(\"X-Auth-Mode\");",
+          "    const CryptoJS = require(\"crypto-js\");",
+          "    const b64url = (s) => CryptoJS.enc.Base64.stringify(CryptoJS.enc.Utf8.parse(s))",
+          "        .replace(/=+$/, \"\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\");",
+          "    const unb64url = (s) => {",
+          "        s = s.replace(/-/g, \"+\").replace(/_/g, \"/\");",
+          "        while (s.length % 4) s += \"=\";",
+          "        return CryptoJS.enc.Base64.parse(s).toString(CryptoJS.enc.Utf8);",
+          "    };",
+          "    const userToken = pm.environment.get(\"userToken\") || \"\";",
+          "    let value = null;",
+          "    switch (mode) {",
+          "        case \"user\":      value = \"Bearer \" + userToken; break;",
+          "        case \"admin\":     value = \"Bearer \" + pm.environment.get(\"adminToken\"); break;",
+          "        case \"temp\":      value = \"Bearer \" + pm.environment.get(\"tempUserToken\"); break;",
+          "        case \"garbage\":   value = \"Bearer not.a.jwt\"; break;",
+          "        case \"malformed\": value = userToken; break;                       // token without \"Bearer \"",
+          "        case \"tampered\": {                                                 // payload role -> admin, old signature kept",
+          "            const [h, p, s] = userToken.split(\".\");",
+          "            const payload = JSON.parse(unb64url(p)); payload.role = \"admin\";",
+          "            value = \"Bearer \" + [h, b64url(JSON.stringify(payload)), s].join(\".\");",
+          "            break;",
+          "        }",
+          "        case \"alg_none\": {                                                 // unsigned token, alg = none",
+          "            const payload = JSON.parse(unb64url(userToken.split(\".\")[1])); payload.role = \"admin\";",
+          "            value = \"Bearer \" + b64url(JSON.stringify({ alg: \"none\", typ: \"JWT\" })) + \".\" + b64url(JSON.stringify(payload)) + \".\";",
+          "            break;",
+          "        }",
+          "        case \"none\": case \"\": value = null; break;",
+          "        default: throw new Error(\"Unknown X-Auth-Mode: \" + mode);",
+          "    }",
+          "    if (value) pm.request.headers.upsert({ key: \"Authorization\", value });",
+          "    else pm.request.headers.remove(\"Authorization\");",
+          "    console.log(\"auth mode: \" + mode);",
+          "}",
+          ""
+        ]
+      }
+    },
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Collection-level test: every response is logged so the Newman CLI output doubles as evidence.",
+          "console.log(\"<- \" + pm.response.code + \" \" + pm.response.responseTime + \"ms \" + pm.info.requestName);",
+          ""
+        ]
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "studentId",
+      "value": "23120337",
+      "description": "fallback when the environment has no studentId"
+    }
+  ],
+  "item": [
+    {
+      "name": "00-Setup",
+      "description": "Logs in the seed admin and user and stores `adminToken`, `adminId`, `userToken`, `userId` in the environment. Every Newman run includes this folder first.",
+      "item": [
+        {
+          "name": "Login admin",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SETUP login admin returns 200 + token\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.token, \"token\").to.be.a(\"string\");",
+                  "    pm.environment.set(\"adminToken\", body.token);",
+                  "    if (body.user && body.user.id !== undefined) pm.environment.set(\"adminId\", body.user.id);",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SETUP login user returns 200 + token\", () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.token, \"token\").to.be.a(\"string\");",
+                  "    pm.environment.set(\"userToken\", body.token);",
+                  "    if (body.user && body.user.id !== undefined) pm.environment.set(\"userId\", body.user.id);",
+                  "});",
+                  ""
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API1-GET-products",
+      "description": "**API1 – GET /api/products (FR-05).** Data file: `postman/data/api1.csv`.\n\n| column | meaning |\n|---|---|\n| tc_id | test case ID from `apis/API1-GET-products/test-cases.csv` |\n| query | raw query string incl. `?`, already URL-encoded, e.g. `?search=iphone`, `?search=%27%20OR%20%271%27%3D%271`, or empty |\n| expected_status | expected HTTP status |\n| expect_count | `any` · `0` · `>=1` (checked only when status is 200) |\n| expect_name_contains | optional: every returned `name` must contain this text (case-insensitive) |\n| check_schema | `yes` to validate the product-list JSON Schema |",
+      "item": [
+        {
+          "name": "API1-DD",
+          "description": "Data-driven request: run with `postman/data/api1.csv`.",
+          "item": [
+            {
+              "name": "DD GET /api/products",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products{{query}}"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC-?\";",
+                      "const expected = Number(pm.iterationData.get(\"expected_status\"));",
+                      "pm.test(tc + \" status is \" + expected, () => pm.response.to.have.status(expected));",
+                      "",
+                      "const schema = {",
+                      "    type: \"array\",",
+                      "    items: {",
+                      "        type: \"object\",",
+                      "        required: [\"id\", \"name\", \"price\", \"description\", \"imageUrl\", \"category_id\"],",
+                      "        properties: {",
+                      "            id: { type: \"integer\" },",
+                      "            name: { type: \"string\" },",
+                      "            price: { type: \"number\", exclusiveMinimum: 0 },",
+                      "            description: { type: [\"string\", \"null\"] },",
+                      "            imageUrl: { type: [\"string\", \"null\"] },",
+                      "            category_id: { type: \"integer\" }",
+                      "        }",
+                      "    }",
+                      "};",
+                      "if (pm.response.code === 200) {",
+                      "    if (String(pm.iterationData.get(\"check_schema\")).toLowerCase() === \"yes\") {",
+                      "        pm.test(tc + \" response matches product-list schema\", () => pm.response.to.have.jsonSchema(schema));",
+                      "    }",
+                      "    const count = String(pm.iterationData.get(\"expect_count\") || \"any\").trim();",
+                      "    const items = (() => { try { return pm.response.json(); } catch (e) { return null; } })();",
+                      "    if (count === \"0\") pm.test(tc + \" returns an empty array\", () => pm.expect(items).to.be.an(\"array\").that.is.empty);",
+                      "    if (count === \">=1\") pm.test(tc + \" returns at least one product\", () => pm.expect(items).to.be.an(\"array\").that.is.not.empty);",
+                      "    const contains = pm.iterationData.get(\"expect_name_contains\");",
+                      "    if (contains) pm.test(tc + \" every name contains \\\"\" + contains + \"\\\"\", () => {",
+                      "        items.forEach((p) => pm.expect(String(p.name).toLowerCase()).to.include(String(contains).toLowerCase()));",
+                      "    });",
+                      "}",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "API1-Flow",
+          "description": "Sequential requests (consistency / multi-request cases). Replace the EXAMPLE with your own test cases; start every assertion name with the TC ID.",
+          "item": [
+            {
+              "name": "EXAMPLE – list all products",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": "{{baseUrl}}/api/products"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"EXAMPLE status 200 and JSON array\", () => {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                      "});",
+                      "pm.environment.set(\"productCount\", pm.response.json().length);",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API2-POST-cart",
+      "description": "**API2 – POST /api/cart (FR-07).** Data file: `postman/data/api2.csv`.\n\n| column | meaning |\n|---|---|\n| tc_id | test case ID |\n| auth | user · admin · none · garbage · malformed · tampered · alg_none |\n| body | raw request body (JSON text; in CSV escape `\"` as `\"\"`) |\n| expected_status | expected HTTP status |\n\nThe cart lives in backend memory and there is no endpoint to empty it: restart the backend before a run. Merge/quantity cases need several requests → put them in `API2-Flow`.",
+      "item": [
+        {
+          "name": "API2-DD",
+          "description": "Data-driven request: run with `postman/data/api2.csv`.",
+          "item": [
+            {
+              "name": "DD POST /api/cart",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "{{auth}}",
+                    "description": "Converted to Authorization by the collection pre-request script"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{{body}}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC-?\";",
+                      "const expected = Number(pm.iterationData.get(\"expected_status\"));",
+                      "pm.test(tc + \" status is \" + expected, () => pm.response.to.have.status(expected));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "API2-Flow",
+          "description": "Sequential requests (cart state transitions). Replace the EXAMPLE requests with your own test cases.",
+          "item": [
+            {
+              "name": "EXAMPLE 1 – GET cart snapshot",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "user",
+                    "description": "Converted to Authorization by the collection pre-request script"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart"
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"EXAMPLE GET /api/cart returns an array\", () => {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json()).to.be.an(\"array\");",
+                      "});",
+                      "pm.environment.set(\"cartSnapshot\", JSON.stringify(pm.response.json()));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXAMPLE 2 – POST item",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "user",
+                    "description": "Converted to Authorization by the collection pre-request script"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"id\": 1,\n  \"name\": \"Sản phẩm A\",\n  \"price\": 100000,\n  \"quantity\": 1\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"EXAMPLE POST /api/cart returns 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "API3-DELETE-admin-users",
+      "description": "**API3 – DELETE /api/admin/users/:id (FR-19).** Data file: `postman/data/api3.csv`.\n\n| column | meaning |\n|---|---|\n| tc_id | test case ID |\n| auth | user · admin · none · garbage · malformed · tampered · alg_none |\n| target | temp (fresh user, default) · self (admin's own id) · user (seed user – destructive) · any literal id |\n| expected_status | expected HTTP status |\n| expect_listed_after | optional `yes`/`no`: is the target still in GET /api/admin/users afterwards |\n\nNever delete the seed admin/user except in a case that expects the delete to be refused; restart the backend after the run.",
+      "item": [
+        {
+          "name": "API3-DD",
+          "description": "Data-driven request: run with `postman/data/api3.csv`.",
+          "item": [
+            {
+              "name": "DD DELETE /api/admin/users/:id",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "X-Auth-Mode",
+                    "value": "{{auth}}",
+                    "description": "Converted to Authorization by the collection pre-request script"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/admin/users/{{targetId}}"
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// Resolve the target user id from the data file column \"target\":",
+                      "//   temp  -> register a fresh user now and delete that one (default)",
+                      "//   self  -> the logged-in admin's own id (adminId)",
+                      "//   user  -> the seed user's id (userId)   – destructive, restart the backend afterwards",
+                      "//   other -> used literally (e.g. 999999, 0, -1, abc, 1%20OR%201%3D1)",
+                      "const target = String(pm.iterationData.get(\"target\") || \"temp\").trim();",
+                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC\";",
+                      "if (target === \"temp\") {",
+                      "    const email = \"qa+\" + tc + \"-\" + Date.now() + \"@test.com\";",
+                      "    pm.sendRequest({",
+                      "        url: pm.environment.get(\"baseUrl\") + \"/api/register\",",
+                      "        method: \"POST\",",
+                      "        header: { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) },",
+                      "        body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA \" + tc, email: email, password: \"Qa@12345\" }) }",
+                      "    }, (err, res) => {",
+                      "        if (err) throw err;",
+                      "        pm.variables.set(\"targetId\", res.json().id);",
+                      "        console.log(\"temp user \" + email + \" id=\" + res.json().id);",
+                      "    });",
+                      "} else if (target === \"self\") {",
+                      "    pm.variables.set(\"targetId\", pm.environment.get(\"adminId\"));",
+                      "} else if (target === \"user\") {",
+                      "    pm.variables.set(\"targetId\", pm.environment.get(\"userId\"));",
+                      "} else {",
+                      "    pm.variables.set(\"targetId\", target);",
+                      "}",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const tc = pm.iterationData.get(\"tc_id\") || \"TC-?\";",
+                      "const expected = Number(pm.iterationData.get(\"expected_status\"));",
+                      "pm.test(tc + \" status is \" + expected, () => pm.response.to.have.status(expected));",
+                      "",
+                      "// Optional side-effect check through GET /api/admin/users",
+                      "const listed = String(pm.iterationData.get(\"expect_listed_after\") || \"\").trim().toLowerCase();",
+                      "if (listed === \"yes\" || listed === \"no\") {",
+                      "    const id = String(pm.variables.get(\"targetId\"));",
+                      "    pm.sendRequest({",
+                      "        url: pm.environment.get(\"baseUrl\") + \"/api/admin/users\",",
+                      "        method: \"GET\",",
+                      "        header: { \"Authorization\": \"Bearer \" + pm.environment.get(\"adminToken\"), \"X-Student-Id\": String(pm.environment.get(\"studentId\")) }",
+                      "    }, (err, res) => {",
+                      "        const ids = (res.json() || []).map((u) => String(u.id));",
+                      "        pm.test(tc + \" user \" + id + (listed === \"yes\" ? \" is still listed\" : \" is no longer listed\"), () => {",
+                      "            pm.expect(ids.includes(id)).to.equal(listed === \"yes\");",
+                      "        });",
+                      "    });",
+                      "}",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "API3-Flow",
+          "description": "Sequential requests (user lifecycle: exists → deleted → stale token…). Replace the EXAMPLE requests with your own test cases.",
+          "item": [
+            {
+              "name": "EXAMPLE 1 – register temp user",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/register",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"name\": \"QA flow\",\n  \"email\": \"{{tempUserEmail}}\",\n  \"password\": \"Qa@12345\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.environment.set(\"tempUserEmail\", \"qa+flow-\" + Date.now() + \"@test.com\");"
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"EXAMPLE register returns an id\", () => {",
+                      "    pm.response.to.have.status(200);",
+                      "    pm.expect(pm.response.json().id).to.be.a(\"number\");",
+                      "});",
+                      "pm.environment.set(\"tempUserId\", pm.response.json().id);",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "EXAMPLE 2 – login temp user",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/login",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"email\": \"{{tempUserEmail}}\",\n  \"password\": \"Qa@12345\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"EXAMPLE temp user can log in\", () => pm.response.to.have.status(200));",
+                      "pm.environment.set(\"tempUserToken\", pm.response.json().token);",
+                      ""
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "CI-Smoke",
+      "description": "Run by GitHub Actions (`node tools/run-tests.js ci`). Commit 1: only cases that pass. Commit 2: add ONE case that fails (e.g. one that exposes a confirmed bug).",
+      "item": [
+        {
+          "name": "SMOKE GET /api/products",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SMOKE products list returns 200 JSON array\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SMOKE POST /api/cart as user",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Auth-Mode",
+                "value": "user",
+                "description": "Converted to Authorization by the collection pre-request script"
+              }
+            ],
+            "url": "{{baseUrl}}/api/cart",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"id\": 1,\n  \"name\": \"Sản phẩm A\",\n  \"price\": 100000,\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SMOKE add to cart as user returns 2xx\", () => pm.expect(pm.response.code).to.be.within(200, 299));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SMOKE GET /api/admin/users as admin",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Auth-Mode",
+                "value": "admin",
+                "description": "Converted to Authorization by the collection pre-request script"
+              }
+            ],
+            "url": "{{baseUrl}}/api/admin/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"SMOKE admin can list users\", () => { pm.response.to.have.status(200); pm.expect(pm.response.json()).to.be.an(\"array\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

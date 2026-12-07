@@ -1,0 +1,2 @@
+tc_id,auth,target,expected_status,expect_listed_after
+EXAMPLE-01,admin,temp,200,no

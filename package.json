@@ -1,0 +1,17 @@
+{
+  "name": "hw06-api-testing",
+  "private": true,
+  "description": "HW06 – API Testing on EShop (Postman + Newman)",
+  "scripts": {
+    "test:api1": "node tools/run-tests.js api1",
+    "test:api2": "node tools/run-tests.js api2",
+    "test:api3": "node tools/run-tests.js api3",
+    "test:ci": "node tools/run-tests.js ci",
+    "test:all": "node tools/run-tests.js all",
+    "excel": "python testcases/build_excel.py"
+  },
+  "devDependencies": {
+    "newman": "^6.2.1",
+    "newman-reporter-htmlextra": "^1.23.1"
+  }
+}

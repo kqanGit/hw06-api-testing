@@ -1,0 +1,56 @@
+name: API tests (Newman)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  newman:
+    runs-on: ubuntu-latest
+    env:
+      STUDENT_ID: ${{ vars.STUDENT_ID || '23120337' }}
+      BASE_URL: http://localhost:3000
+    steps:
+      - name: Checkout test repo
+        uses: actions/checkout@v4
+
+      - name: Checkout SUT (eshop-sut)
+        uses: actions/checkout@v4
+        with:
+          repository: ttbhanh/eshop-sut
+          path: sut
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install backend dependencies
+        working-directory: sut/backend
+        run: npm ci
+
+      - name: Start backend (re-seeds the database on start)
+        working-directory: sut/backend
+        run: |
+          nohup node server.js > ../../backend.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:3000/api/products > /dev/null && echo "backend up" && exit 0
+            sleep 1
+          done
+          echo "backend did not start"; cat ../../backend.log; exit 1
+
+      - name: Install Newman
+        run: npm ci || npm install
+
+      - name: Run Newman (00-Setup + CI-Smoke)
+        run: node tools/run-tests.js ci
+
+      - name: Upload Newman reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: newman-reports
+          path: |
+            reports/newman/
+            backend.log

@@ -1,0 +1,2 @@
+tc_id,query,expected_status,expect_count,expect_name_contains,check_schema
+EXAMPLE-01,,200,>=1,,yes

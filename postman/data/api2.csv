@@ -1,0 +1,2 @@
+tc_id,auth,body,expected_status
+EXAMPLE-01,user,"{""id"":1,""name"":""Sản phẩm A"",""price"":100000,""quantity"":1}",200
