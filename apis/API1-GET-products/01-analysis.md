@@ -37,6 +37,7 @@ Out of scope (UI-only parts of FR-05): grid layout, image ratio/alt text, ₫ fo
 | A8 | Result ordering not stated | Not asserted | — |
 | A9 | Authentication for `GET /api/products` | Public: same result for anonymous / user / admin | Q4 note absent in §3; Q9 lists only POST/PUT/DELETE |
 | A12 | Leading/trailing spaces around a keyword — trimmed or not? | **Kept as ambiguity — recorded only** (P25, DP-23) | Q2 · tester decision (CHECKPOINT 3) |
+| A13 | Meaning of `+` in the query string | **Assumption: `+` = space** (application/x-www-form-urlencoded, WHATWG URL) | Added at Step 8 for EXT-03 |
 | A10 | Behaviour on unexpected input (duplicated `?search=a&search=b`, array) not stated | **Assumption: `400`** with a clear error message; never 5xx or a leaked DB error | REST convention (RFC 9110 §15.5.1) · tester decision |
 
 ## 1. Inputs, state, outputs
