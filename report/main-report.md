@@ -221,7 +221,11 @@ Numbers computed from `apis/*/test-cases.csv` (`testcases/HW06_TestCases.xlsx` �
 | **Total** | **163** | **127** | **11** | **25** | **12** | **15** | **174** | **74** | **100** | **1** | **17 (16 distinct)** |
 
 ## 10. Agent Skill – AI-driven API test generator
-- Diagram (self-drawn): `agent-skill/diagram.png` *(drawn by the student)*
+- Diagram (self-drawn by the student, Excalidraw): `agent-skill/diagram.png`
+
+  ![Generator diagram](../agent-skill/diagram.png)
+
+  The spec and SRS feed five analysis processes (Input/Output/State, equivalence classes, BVA, state transitions, security checklist); the tester decides at every process before anything crosses into test cases; test cases loop back to the analysis when gaps are found.
 - Pseudocode: `agent-skill/pseudocode.md`
 - Implementation: the Agent Skill `skills/api-test-design/SKILL.md` — the generator used for all three APIs above: spec + SRS + endpoint in → analysis (I/O, partitions, BVA, state, security, schema) → generated test cases → human audit → extension → Postman data file / Flow requests → Newman → failure review → bug reports. Every step stops at a human checkpoint; the audit rows A1–A43 in `ai/audit-report.md` are the trace of its use.
 - Demo video (optional): —

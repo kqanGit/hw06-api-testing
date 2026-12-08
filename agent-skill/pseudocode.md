@@ -1,62 +1,52 @@
 # Pseudocode – AI-driven API Test Generator
 
-> Draft produced with AI help (see `ai/audit-report.md`, row A6). Review it and make it match **your own** diagram.
+> Follows the student's own diagram `diagram.png` (self-drawn). Draft wording with AI help, aligned to the diagram afterwards (see `ai/audit-report.md`).
+
+Diagram → pseudocode mapping:
+
+| Diagram element | Pseudocode |
+|---|---|
+| `API SPEC, README.MD` | `INPUT` (`api_spec`, `srs`) |
+| 5 boxes fed by the spec: Input/Output/State · Lớp tương đương · BVA · transitional state · security checklist | the 5 `ANALYSE_*` steps |
+| Vertical bar + "Human decide in each process" | `HUMAN_DECIDE(...)` after every step: nothing passes the bar without the tester's decision |
+| `TestCase` | `BUILD_TEST_CASES` |
+| Curved arrow from `TestCase` back to the analysis boxes | `repeat … until` loop: gaps / wrong cases found in the test cases send the work back to the analysis |
 
 ```text
 INPUT : api_spec (api_specification.md), srs (README.md: FR-xx, SEC-xx), endpoint E
-OUTPUT: test-cases.csv for E, postman data file + flow requests, audit rows
+OUTPUT: test cases for E (test-cases.csv)
 
 function GENERATE_TESTS(api_spec, srs, E):
-    spec   ← EXTRACT_SECTION(api_spec, E)                 # method, path, params, body example
-    rules  ← FIND_RULES(srs, E)                           # FR / SEC lines that mention E or its feature
-    io     ← DESCRIBE_IO(spec, rules)                     # inputs (path/query/header/body), state vars, outputs
-    io     ← HUMAN_CHECKPOINT("I/O table", io)
+    spec  ← EXTRACT_SECTION(api_spec, E)                  # method, path, params, body example
+    rules ← FIND_RULES(srs, E)                            # FR / SEC lines about E or its feature
 
-    parts  ← []
-    for v in io.inputs:
-        parts += PARTITION(v, rules)                      # range / set / must-be / wrong type / missing / extra
-    parts  ← HUMAN_CHECKPOINT("partitions", parts)
-    bva    ← for p in parts if ORDERED(p): {b-u, b, b+u} ∪ extremes
-    bva    ← HUMAN_CHECKPOINT("boundaries", bva)
+    repeat
+        # --- 5 analysis processes, each fed by the spec (left side of the diagram) ---
+        io    ← HUMAN_DECIDE("Input/Output/State",
+                    ANALYSE_IO(spec, rules))              # path/query/header/body inputs, state vars, outputs + side effects
+        parts ← HUMAN_DECIDE("Equivalence classes",
+                    ANALYSE_PARTITIONS(io, rules))        # valid / invalid classes per input, minimum set
+        bva   ← HUMAN_DECIDE("BVA",
+                    ANALYSE_BOUNDARIES(parts, rules))     # b-u, b, b+u for ordered domains + extremes
+        st    ← HUMAN_DECIDE("Transitional state",
+                    ANALYSE_STATES(io, rules))            # valid / invalid transitions, repeat event, stale token;
+                                                          # "N/A – read-only" + consistency checks if E changes nothing
+        sec   ← HUMAN_DECIDE("Security checklist",
+                    ANALYSE_SECURITY(io, rules))          # auth modes, role escalation, IDOR, SQLi, mass assignment, tampering, exposure
 
-    if CHANGES_STATE(E, rules):
-        sm     ← BUILD_STATE_TABLE(E, rules)              # valid + invalid transitions, idempotency, stale token
-    else:
-        sm     ← "N/A – read-only" + CONSISTENCY_CHECKS(E)
-    sm     ← HUMAN_CHECKPOINT("state model", sm)
+        # --- crossing the bar: human decides, then test cases are produced ---
+        cases ← BUILD_TEST_CASES(parts, bva, st, sec)
+        for c in cases:
+            c.id, c.title ← NAME(c)                       # TC-API<n>-<CAT>-<nn>, Action + Function + Condition
+            c.expected    ← FROM_SPEC(c, rules) or MARK_ASSUMPTION(c)
+        cases ← HUMAN_DECIDE("TestCase", cases)           # audit: VALID / INVALID / INCOMPLETE
 
-    sec    ← for check in SECURITY_CHECKLIST:             # auth modes, role escalation, IDOR, SQLi, mass assignment, tampering, exposure
-                 if APPLICABLE(check, E): check
-    schema ← DERIVE_JSON_SCHEMA(spec, rules)
-    (sec, schema) ← HUMAN_CHECKPOINT("security & schema", sec, schema)
+        gaps  ← FIND_GAPS(cases, io, parts, bva, st, sec) # what the test cases still miss or get wrong
+    until gaps = ∅                                        # curved arrow: back to the analysis boxes
 
-    cases  ← MINIMUM_SET(parts) ∪ bva ∪ sm ∪ sec ∪ SCHEMA_CASES(schema)
-    for c in cases:
-        c.id, c.title  ← NAME(c)                          # TC-API<n>-<CAT>-<nn>, Action + Function + Condition
-        c.expected     ← FROM_SPEC(c, rules) or MARK_ASSUMPTION(c)
-        c.postman      ← "DD" if SINGLE_REQUEST(c) else "Flow"
-    WRITE_CSV(cases, source = "AI")
-    LOG_AUDIT_ROW(prompt, output = cases)
     return cases
 
-function AUDIT(cases):                                    # human
-    for c in cases: c.label ∈ {VALID, INVALID, INCOMPLETE}; c.reason; c.correction
-
-function EXTEND(cases, io, parts, sm, sec):               # human, ≥ 5
-    gaps ← UNCOVERED(parts ∪ sm ∪ sec, cases)
-    return human-written EXT cases + "why the AI missed it"
-
-function EXECUTE(cases):
-    RESTART_BACKEND()                                     # reseeds DB, clears in-memory cart
-    EXPORT_DATA_FILE(cases where postman = "DD")
-    EXPORT_FLOW_REQUESTS(cases where postman = "Flow")
-    report ← NEWMAN_RUN(collection, env, data, header X-Student-Id)
-    proposed ← COMPARE(report, cases)
-    confirmed ← HUMAN_REVIEW(proposed)                    # bug / test wrong / ambiguity / re-run
-    return confirmed
-
-function REPORT(confirmed):
-    bugs ← GROUP_BY_ROOT_CAUSE(confirmed where status = Fail)
-    if HUMAN_SAYS_YES(): CREATE_GITHUB_ISSUES(bugs)
-    BUILD_EXCEL(); COMPUTE_SUMMARY()
+function HUMAN_DECIDE(step, draft):
+    SHOW(draft); WAIT for the tester
+    return draft as approved / corrected by the tester    # the AI only proposes
 ```
