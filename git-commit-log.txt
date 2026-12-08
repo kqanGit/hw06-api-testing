@@ -1,3 +1,5 @@
+6bbcc44 2026-12-08 14:42:52 +0700 23120337 docs: Agent Skill demo video link
+d1ee5c0 2026-12-08 11:23:27 +0700 23120337 chore: refresh git commit log
 bc17cc5 2026-12-08 11:23:27 +0700 23120337 docs(ai): audit times, assignment date, conclusion, disclosure, signature; row A47
 3b8cc0a 2026-12-08 11:20:36 +0700 23120337 chore: export git commit log
 efd2a72 2026-12-08 11:20:29 +0700 23120337 docs: self-assessment 100, PDF exports of main report, audit and critique
