@@ -235,7 +235,7 @@ Numbers computed from `apis/*/test-cases.csv` (`testcases/HW06_TestCases.xlsx` �
 ## 11. AI audit summary & AI critique
 - `ai/audit-report.md`: 43 interactions (A1–A43), each with tool / model, date, prompt verbatim, AI output (or the artifact it produced), verdict, reasoning and student fix.
 - What the audit found, in numbers: of 163 AI test cases, 11 INVALID (mostly duplicates across steps, one impossible precondition) and 25 INCOMPLETE (vague data, non-repeatable oracles, several requests in one data row, missing cleanup). The AI's own Postman scripts also had defects that only showed up in execution (API2 null / `NaN` handling, API3 run order and numeric casting).
-- AI Critique: `ai/critique.md` *(written by the student)*.
+- AI Critique: `ai/critique.md` — main point by the student, expanded with AI (audit row A46).
 
 ## 12. Limitations
 - Domain testing and BVA only find defects at the partitions and boundaries that were thought of; the gap lists (Step 8) show how many classes the first AI pass missed.
