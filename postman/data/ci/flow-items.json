@@ -1,0 +1,49 @@
+{
+  "1": [
+    "DP-17 search 10 000 chars",
+    "ST-01 a) search Pro x3",
+    "ST-01 b) list unchanged after searches",
+    "ST-02 a) search Pro (first)",
+    "ST-02 b) search Pro (second)",
+    "ST-03 a) admin creates QA product",
+    "ST-03 b) list has baseline + 1",
+    "ST-03 c) search new product",
+    "ST-04 a) admin renames QA product",
+    "ST-04 b) old name not found",
+    "ST-04 c) new name found",
+    "ST-05 a) admin deletes QA product",
+    "ST-05 b) list back to baseline",
+    "ST-05 c) deleted product not found",
+    "SCH-04 a) categories",
+    "SCH-04 b) every category_id exists"
+  ],
+  "2": [
+    "DP-01 add new line (new user)",
+    "DP-02 admin add (admin cart)",
+    "DP-04 setup: add id 1 x2",
+    "DP-04 add another id",
+    "BVA-02 quantity 2147483647 (new user)",
+    "ST-03 setup: add id 1 x1",
+    "ST-03 a) user B empty cart",
+    "ST-03 b) user B adds id 2",
+    "ST-04 setup: add id 3 x1",
+    "ST-04 log in again, read cart with new token",
+    "SEC-05 user_id of admin in body",
+    "SEC-08 a) add id 4 with price 1",
+    "SEC-08 b) checkout (correct total)",
+    "SEC-08 c) my orders",
+    "SCH-03 empty cart of a new user",
+    "TC-API2-SCH-02 cart schema (new user)"
+  ],
+  "3": [
+    "TC-API3-DP-13 body id ignored",
+    "TC-API3-DP-14 query id ignored",
+    "TC-API3-ST-03 login after delete",
+    "TC-API3-ST-06 user with order",
+    "TC-API3-ST-07 re-register email (record)",
+    "TC-API3-SCH-05 users list schema",
+    "TC-API3-EXT-02 other users' orders intact",
+    "TC-API3-EXT-04 id reuse cart",
+    "TC-API3-EXT-05 reset password of deleted email"
+  ]
+}

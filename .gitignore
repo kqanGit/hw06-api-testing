@@ -5,3 +5,4 @@ sut/
 Thumbs.db
 .claude/settings.local.json
 ~$*.xlsx
+reports/newman/CI-*

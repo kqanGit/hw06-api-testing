@@ -11,6 +11,7 @@ const COLLECTION = path.join(ROOT, "postman", "HW06-EShop.postman_collection.jso
 const ENVIRONMENT = path.join(ROOT, "postman", "local.postman_environment.json");
 const DATA = (n) => path.join(ROOT, "postman", "data", `api${n}.csv`);
 const OUT = path.join(ROOT, "reports", "newman");
+const CI_FLOW = JSON.parse(fs.readFileSync(path.join(ROOT, "postman", "data", "ci", "flow-items.json"), "utf8"));
 
 // Each run = 00-Setup + one folder. DD runs iterate over the data file (setup repeats per row).
 const RUNS = {
@@ -26,7 +27,12 @@ const RUNS = {
     { name: "API3-DD", folders: ["00-Setup", "API3-DD"], data: DATA(3) },
     { name: "API3-Flow", folders: ["00-Setup", "API3-Flow"] },
   ],
-  ci: [{ name: "CI-Smoke", folders: ["00-Setup", "CI-Smoke"] }],
+  // CI suite = every test case whose final status is Pass (built from apis/*/test-cases.csv):
+  // DD rows from postman/data/ci/api<n>.csv, Flow requests listed in postman/data/ci/flow-items.json.
+  ci: [1, 2, 3].flatMap((n) => [
+    { name: `CI-API${n}-DD`, folders: ["00-Setup", `API${n}-DD`], data: path.join(ROOT, "postman", "data", "ci", `api${n}.csv`) },
+    { name: `CI-API${n}-Flow`, folders: ["00-Setup", ...CI_FLOW[String(n)]] },
+  ]),
 };
 RUNS.all = [...RUNS.api1, ...RUNS.api2, ...RUNS.api3];
 

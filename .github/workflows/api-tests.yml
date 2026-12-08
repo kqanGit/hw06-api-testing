@@ -18,7 +18,8 @@ jobs:
       - name: Checkout SUT (eshop-sut)
         uses: actions/checkout@v4
         with:
-          repository: ttbhanh/eshop-sut
+          repository: kqanGit/eshop-sut   # group fork, same commit as the local runs
+          ref: 7dc3e0d7417726872b2c58b3b7df7754c597f510
           path: sut
 
       - name: Setup Node
@@ -43,7 +44,7 @@ jobs:
       - name: Install Newman
         run: npm ci || npm install
 
-      - name: Run Newman (00-Setup + CI-Smoke)
+      - name: Run Newman CI suite (passing test cases of API1-3)
         run: node tools/run-tests.js ci
 
       - name: Upload Newman reports
