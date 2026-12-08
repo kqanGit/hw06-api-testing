@@ -185,7 +185,9 @@ Root cause (source inspection, after confirmation): the route only has `authenti
 
 ## 6. Anti-cheat evidence
 - `X-Student-Id: 23120337` is set by the collection pre-request script on every request and logged as `X-Student-Id: 23120337 | <METHOD> <url>`. It is visible in the "Console logs" panel of every htmlextra report (e.g. `screenshots/API3/API3-DP-12.png`, `screenshots/API2/*.png`) and in the CI job log (`reports/ci-screenshots/run-pass-newman-excerpt.txt`).
-- Postman console screenshot: `reports/screenshots/postman-console-x-student-id.png` *(to be captured by the student in the Postman app)*.
+- Postman console screenshot (Postman Desktop 12.40, request `00-Setup / Login admin`): `reports/screenshots/postman-console-x-student-id.png` — the console shows `X-Student-Id: 23120337 | POST http://localhost:3000/api/login`, then `POST http://localhost:3000/api/login 200`. The first red line is a send made before the `HW06 local` environment was selected (`{{baseUrl}}` unresolved).
+
+  ![Postman console](../reports/screenshots/postman-console-x-student-id.png)
 - Newman hostname: `localhost:3000` in every request (local and CI).
 
 ## 7. CI/CD
