@@ -1,0 +1,38 @@
+# Excerpt of the GitHub Actions log, step 'Run Newman CI suite' (run pass). Full log: see the run link in reports/ci-cd-report.md
+  │ 'X-Student-Id: 23120337 | POST http://localhost:3000/a
+  │ 'X-Student-Id: 23120337 | POST http://localhost:3000/a
+  │ 'X-Student-Id: 23120337 | GET http://localhost:3000/ap
+  │ 'X-Student-Id: 23120337 | GET http://localhost:3000/ap
+...
+│              iterations │              32 │               0 │
+│                requests │             128 │               0 │
+│            test-scripts │             256 │               0 │
+│              assertions │             256 │               0 │
+│              iterations │               1 │               0 │
+│                requests │              21 │               0 │
+│            test-scripts │              42 │               0 │
+│              assertions │              23 │               0 │
+│              iterations │                6 │               0 │
+│                requests │               36 │               0 │
+│            test-scripts │               48 │               0 │
+│              assertions │               47 │               0 │
+│              iterations │                1 │               0 │
+│                requests │               50 │               0 │
+│            test-scripts │               38 │               0 │
+│              assertions │               29 │               0 │
+│              iterations │                9 │               0 │
+│                requests │               74 │               0 │
+│            test-scripts │               72 │               0 │
+│              assertions │               59 │               0 │
+│              iterations │               1 │               0 │
+│                requests │              57 │               0 │
+│            test-scripts │              24 │               0 │
+│              assertions │              30 │               0 │
+...
+=== Summary ===
+CI-API1-DD: 0 failure(s) -> reports/newman/CI-API1-DD.html
+CI-API1-Flow: 0 failure(s) -> reports/newman/CI-API1-Flow.html
+CI-API2-DD: 0 failure(s) -> reports/newman/CI-API2-DD.html
+CI-API2-Flow: 0 failure(s) -> reports/newman/CI-API2-Flow.html
+CI-API3-DD: 0 failure(s) -> reports/newman/CI-API3-DD.html
+CI-API3-Flow: 0 failure(s) -> reports/newman/CI-API3-Flow.html

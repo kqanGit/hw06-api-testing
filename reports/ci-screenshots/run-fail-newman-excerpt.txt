@@ -1,0 +1,50 @@
+# Excerpt of the GitHub Actions log, step 'Run Newman CI suite' (run fail). Full log: see the run link in reports/ci-cd-report.md
+  │ 'X-Student-Id: 23120337 | POST http://localhost:3000/a
+  │ 'X-Student-Id: 23120337 | POST http://localhost:3000/a
+  │ 'X-Student-Id: 23120337 | GET http://localhost:3000/ap
+  │ 'X-Student-Id: 23120337 | GET http://localhost:3000/ap
+...
+│              iterations │              32 │               0 │
+│                requests │             128 │               0 │
+│            test-scripts │             256 │               0 │
+│              assertions │             256 │               0 │
+│              iterations │               1 │               0 │
+│                requests │              21 │               0 │
+│            test-scripts │              42 │               0 │
+│              assertions │              23 │               0 │
+│              iterations │                6 │               0 │
+│                requests │               36 │               0 │
+│            test-scripts │               48 │               0 │
+│              assertions │               47 │               0 │
+│              iterations │                1 │               0 │
+│                requests │               50 │               0 │
+│            test-scripts │               38 │               0 │
+│              assertions │               29 │               0 │
+│              iterations │               10 │               0 │
+│                requests │               82 │               0 │
+│            test-scripts │               80 │               0 │
+│              assertions │               66 │               2 │
+│              iterations │               1 │              0 │
+│                requests │              57 │              0 │
+│            test-scripts │              24 │              0 │
+│              assertions │              30 │              0 │
+...
+  #  failure         detail                                                                        
+                                                                                                   
+ 1.  AssertionError  TC-API3-DP-12 status 403                                                      
+     iteration: 10   got 200: expected false to be true                                            
+                     at assertion:0 in test-script                                                 
+                     inside "API3-DELETE-admin-users / API3-DD / DD DELETE /api/admin/users/:path" 
+                                                                                                   
+ 2.  AssertionError  TC-API3-DP-12 nobody deleted: X still listed, count unchanged                 
+     iteration: 10   X listed: expected false to be true                                           
+                     at assertion:3 in test-script                                                 
+                     inside "API3-DELETE-admin-users / API3-DD / DD DELETE /api/admin/users/:path" 
+=== Summary ===
+CI-API1-DD: 0 failure(s) -> reports/newman/CI-API1-DD.html
+CI-API1-Flow: 0 failure(s) -> reports/newman/CI-API1-Flow.html
+CI-API2-DD: 0 failure(s) -> reports/newman/CI-API2-DD.html
+CI-API2-Flow: 0 failure(s) -> reports/newman/CI-API2-Flow.html
+CI-API3-DD: 2 failure(s) -> reports/newman/CI-API3-DD.html
+CI-API3-Flow: 0 failure(s) -> reports/newman/CI-API3-Flow.html
+##[error]Process completed with exit code 1.
