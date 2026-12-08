@@ -2,13 +2,13 @@
 
 | TC | What it tests | Why the AI missed it — tester | AI draft analysis (reference) |
 |---|---|---|---|
-| EXT-01 (G1) | Stale token of a deleted user on `PUT /api/users/me` → `401`/`403`, account not re-created | | **Model limitation** — one representative per transition (ST-04 read path only); read vs write use of a stale token was not split |
-| EXT-02 (G2) | Deleting X (with an order) leaves Y's orders identical in `my-orders` and `admin/orders` | | **Characteristic of the API** — the spec is silent on cascade, so the AI made the whole side effect record-only instead of asserting the defined part (others' data) |
-| EXT-03 (G3) | `%23`, `%3F`, `{X}%2F..`, `*` in `:id` → `400`/`404`, nobody deleted | | **Prompt quality** — special characters were explored only as SQL characters (`'`, `;`, space) |
-| EXT-04 (G4) | User registered after a deletion (possibly with the reused id) gets an empty cart | | **Missing SUT context + model limitation** — the cart is another API and lives in RAM; the AI reasoned only about this endpoint's state |
-| EXT-05 (G7) | Deleted email → `forgot-password` / `reset-password` cannot bring the account back | | **Model limitation** — login (ST-03) was the only way back in that was considered; the password-reset flow is in another FR |
+| EXT-01 (G1) | Stale token of a deleted user on `PUT /api/users/me` → `401`/`403`, account not re-created | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Model limitation** — one representative per transition (ST-04 read path only); read vs write use of a stale token was not split |
+| EXT-02 (G2) | Deleting X (with an order) leaves Y's orders identical in `my-orders` and `admin/orders` | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Characteristic of the API** — the spec is silent on cascade, so the AI made the whole side effect record-only instead of asserting the defined part (others' data) |
+| EXT-03 (G3) | `%23`, `%3F`, `{X}%2F..`, `*` in `:id` → `400`/`404`, nobody deleted | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Prompt quality** — special characters were explored only as SQL characters (`'`, `;`, space) |
+| EXT-04 (G4) | User registered after a deletion (possibly with the reused id) gets an empty cart | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Missing SUT context + model limitation** — the cart is another API and lives in RAM; the AI reasoned only about this endpoint's state |
+| EXT-05 (G7) | Deleted email → `forgot-password` / `reset-password` cannot bring the account back | Tôi nghĩ là AI có thể miss vì trong spec không có đề cập hoặc mô tả rõ ràng về trường hợp đó | **Model limitation** — login (ST-03) was the only way back in that was considered; the password-reset flow is in another FR |
 
-*Column "Why the AI missed it — tester" to be written by the tester. The last column is the AI's draft analysis, kept for reference.*
+*Column "Why the AI missed it — tester" written by the tester (08/12/2026, same sentence as API1/API2). The last column is the AI's draft analysis, kept for reference. Category in the HW06 terms: characteristic of the API / spec (the spec does not mention or clearly describe the case).*
 
 New assumptions (added to `01-analysis.md`): **A16** others' orders unchanged · **A17** new user starts with an empty cart · **A18** deleted email gets no reset token.
 
