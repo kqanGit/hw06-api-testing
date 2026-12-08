@@ -6,8 +6,8 @@
 | Group | Nhóm 09 – Quang · Phúc · Quân |
 | SUT | EShop – https://github.com/ttbhanh/eshop-sut (backend `http://localhost:3000`) |
 | Tools | Postman + Newman (htmlextra), GitHub Actions, Claude + Agent Skill `api-test-design` |
-| GitHub repo | `<link repo public của bạn>` |
-| GitHub Issues | `<link trang Issues>` |
+| GitHub repo | https://github.com/kqanGit/hw06-api-testing |
+| GitHub Issues | https://github.com/kqanGit/eshop-sut/issues (mine: #178–#180, #191–#201; linked existing: #162, #188) |
 
 ## Selected APIs (không trùng với thành viên khác)
 
@@ -34,15 +34,17 @@
 
 | API | Generated (AI) | AI VALID / INVALID / INCOMPLETE | Added (human) | Executed | Passed | Failed | Not executed | Bugs |
 |---|---|---|---|---|---|---|---|---|
-| API1 `GET /api/products` | | | | | | | | |
-| API2 `POST /api/cart` | | | | | | | | |
-| API3 `DELETE /api/admin/users/:id` | | | | | | | | |
-| **Total** | | | | | | | | |
+| API1 `GET /api/products` | 45 | 32 / 1 / 12 | 5 | 54 | 40 | 14 | 0 | 3 |
+| API2 `POST /api/cart` | 67 | 56 / 3 / 8 | 5 | 69 | 16 | 53 | 0 | 8 |
+| API3 `DELETE /api/admin/users/:id` | 51 | 39 / 7 / 5 | 5 | 51 | 18 | 33 | 1 (Blocked) | 6 |
+| **Total** | **163** | **127 / 11 / 25** | **15** | **174** | **74** | **100** | **1** | **17 (16 distinct root causes)** |
+
+Executed also includes 12 `Audit-fix` rows (API1 8, API3 4). "Failed" includes 10 failures closed as spec ambiguity (API1 6, API2 3, API3 1). BUG-API2-07 and BUG-API3-06 are the same defect (#188).
 
 ## Links
 
 - Newman HTML reports: `reports/newman/`
-- CI/CD report: `reports/ci-cd-report.md` · passing run: `<link>` · failing run: `<link>`
+- CI/CD report: `reports/ci-cd-report.md` · passing run: https://github.com/kqanGit/hw06-api-testing/actions/runs/47975727462 · failing run: https://github.com/kqanGit/hw06-api-testing/actions/runs/47975838330
 - Agent Skill demo video (optional): `<YouTube link>`
 
 ## Contents
@@ -55,7 +57,8 @@
 | `postman/` | Collection `.json`, environment, data files |
 | `reports/newman/` | Newman HTML/JSON reports |
 | `reports/ci-cd-report.md` | CI/CD report |
-| `reports/screenshots/` | Console `X-Student-Id`, CI runs |
+| `reports/ci-screenshots/`, `reports/screenshots/` | CI runs; Postman console `X-Student-Id` |
+| `screenshots/API1-3/` | Evidence of failed test cases (attached to the issues) |
 | `report/github-issues-screenshots/` | Ảnh trang GitHub Issues |
 | `agent-skill/` | Sơ đồ (tự vẽ) + pseudocode của AI test generator |
 | `skills/api-test-design/` | Agent Skill |
