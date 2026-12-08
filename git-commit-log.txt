@@ -1,3 +1,5 @@
+bc17cc5 2026-12-08 11:23:27 +0700 23120337 docs(ai): audit times, assignment date, conclusion, disclosure, signature; row A47
+3b8cc0a 2026-12-08 11:20:36 +0700 23120337 chore: export git commit log
 efd2a72 2026-12-08 11:20:29 +0700 23120337 docs: self-assessment 100, PDF exports of main report, audit and critique
 8e93744 2026-12-08 11:00:11 +0700 23120337 docs(ai): audit verdicts and reasoning A1-A46, accuracy summary
 d860f15 2026-12-08 10:54:51 +0700 23120337 docs(ai): AI critique from the student's main point, audit row A46
