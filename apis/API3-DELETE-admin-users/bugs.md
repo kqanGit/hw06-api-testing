@@ -2,12 +2,12 @@
 
 | Bug | Title | Severity | Linked TC | GitHub Issue |
 |---|---|---|---|---|
-| BUG-API3-01 | A normal user can delete any user account (role not checked) | Critical | DP-12, SEC-06, SEC-07 | pending |
-| BUG-API3-02 | An admin can delete their own account and is locked out | High | DP-03 | pending |
-| BUG-API3-03 | `200 "User deleted"` returned for a user id that does not exist | Medium | DP-04, BVA-03, ST-02, BVA-01, BVA-04…07 | pending |
-| BUG-API3-04 | Malformed `:id` is not rejected (`200 "User deleted"`, nothing deleted) | Low | DP-05…09, BVA-11, EXT-03, SEC-08, SEC-09a/b, SEC-10a/b | pending |
-| BUG-API3-05 | Non-canonical forms of an id (`5.0`, `+5`, `5e0`, ` 5`, `5 `) delete user 5 | Low | BVA-08, BVA-09, BVA-10, BVA-12, BVA-13 | pending |
-| BUG-API3-06 | The token of a deleted user is still accepted | High | ST-04, ST-08, EXT-01 | pending |
+| BUG-API3-01 | A normal user can delete any user account (role not checked) | Critical | DP-12, SEC-06, SEC-07 | [kqanGit/eshop-sut#191](https://github.com/kqanGit/eshop-sut/issues/191) |
+| BUG-API3-02 | An admin can delete their own account and is locked out | High | DP-03 | [kqanGit/eshop-sut#192](https://github.com/kqanGit/eshop-sut/issues/192) |
+| BUG-API3-03 | `200 "User deleted"` returned for a user id that does not exist | Medium | DP-04, BVA-03, ST-02, BVA-01, BVA-04…07 | [kqanGit/eshop-sut#193](https://github.com/kqanGit/eshop-sut/issues/193) |
+| BUG-API3-04 | Malformed `:id` is not rejected (`200 "User deleted"`, nothing deleted) | Low | DP-05…09, BVA-11, EXT-03, SEC-08, SEC-09a/b, SEC-10a/b | [kqanGit/eshop-sut#194](https://github.com/kqanGit/eshop-sut/issues/194) |
+| BUG-API3-05 | Non-canonical forms of an id (`5.0`, `+5`, `5e0`, ` 5`, `5 `) delete user 5 | Low | BVA-08, BVA-09, BVA-10, BVA-12, BVA-13 | [kqanGit/eshop-sut#195](https://github.com/kqanGit/eshop-sut/issues/195) |
+| BUG-API3-06 | The token of a deleted user is still accepted | High | ST-04, ST-08, EXT-01 | [kqanGit/eshop-sut#188](https://github.com/kqanGit/eshop-sut/issues/188) (existing issue by Quang — duplicate, not re-filed) |
 
 Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://localhost:3000` freshly started (seed: admin id 1, test user id 2), 08/12/2026, header `X-Student-Id: 23120337` on every request. `<X>` = id of a user registered with `POST /api/register` just before the test. Tokens are redacted (`<admin token>`, `<user token>`). Evidence: `reports/newman/API3-DD.html`, `reports/newman/API3-Flow.html` (+ `.json`), `screenshots/API3/`. Verdicts decided by the tester at CHECKPOINT 8 (08/12/2026). Root causes come from **source inspection** (`backend/server.js`), read only after the failures were confirmed.
 
@@ -22,7 +22,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Actual: `200 {"message":"User deleted"}`; the target is removed from `GET /api/admin/users` in every variant (only `/api//admin/users/<X>` gives `404`).
 - Root cause (source inspection): the route is `app.delete("/api/admin/users/:id", authenticateToken, …)` — only `authenticateToken` (signature check); there is no role check.
 - Note: tokens whose payload was changed to `role:"admin"` (tampered, `alg:none`, other key) are correctly rejected (SEC-03…05 pass) — the hole is that a *genuine* user token is enough.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#191](https://github.com/kqanGit/eshop-sut/issues/191)
 
 ## BUG-API3-02 — [API3][FR-19] An admin can delete their own account and is locked out
 - Linked TC: TC-API3-DP-03 · Severity: High
@@ -34,7 +34,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Expected: rejected (`400`/`403`, Assumption A4), admin still listed and able to log in — README FR-19 "Admin có thể xóa người dùng, **ngoại trừ không được xóa chính tài khoản đang đăng nhập**."
 - Actual: `200 {"message":"User deleted"}`; the admin disappears from the list and login returns `401` — the system has no admin left until the database is re-seeded.
 - Root cause (source inspection): the handler runs `DELETE FROM users WHERE id = ?` without comparing `req.params.id` with `req.user.id`.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#192](https://github.com/kqanGit/eshop-sut/issues/192)
 
 ## BUG-API3-03 — [API3][FR-19] `200 "User deleted"` returned for a user id that does not exist
 - Linked TC: TC-API3-DP-04, BVA-03, ST-02, BVA-01, BVA-04, BVA-05, BVA-06, BVA-07 · Severity: Medium
@@ -42,7 +42,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Expected: `404` (Assumption A2, A11; RFC 9110 §15.5.5) — the second delete must not report a deletion again.
 - Actual: `200 {"message":"User deleted"}` every time; the user count does not change (nothing was deleted).
 - Root cause (source inspection): the callback ignores `err` and `this.changes` and always answers `{"message":"User deleted"}`.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#193](https://github.com/kqanGit/eshop-sut/issues/193)
 
 ## BUG-API3-04 — [API3][FR-19] Malformed `:id` is not rejected
 - Linked TC: TC-API3-DP-05, DP-06, DP-07, DP-08, DP-09, BVA-11, EXT-03, SEC-08, SEC-09a, SEC-09b, SEC-10a, SEC-10b · Severity: Low
@@ -50,7 +50,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Expected: `400` (or `404`), never a success message (Assumption A3).
 - Actual: `200 {"message":"User deleted"}`; nobody is deleted, no DB error. The SQL-injection strings are **not** executed (the query is parameterized — SEC-05 holds); the defect is the missing validation and the misleading success response.
 - Root cause (source inspection): `req.params.id` is passed to the query without validation; see BUG-API3-03 for the constant response.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#194](https://github.com/kqanGit/eshop-sut/issues/194)
 
 ## BUG-API3-05 — [API3][FR-19] Non-canonical forms of an id delete that user
 - Linked TC: TC-API3-BVA-08, BVA-09, BVA-10, BVA-12, BVA-13 · Severity: Low
@@ -58,7 +58,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Expected: `400`/`404` and X still listed (Assumption A3: `:id` must be a plain positive integer; tester verdict: bug).
 - Actual: `200`; X is deleted.
 - Root cause (source inspection): the raw string is bound to `id = ?`; SQLite's numeric affinity converts `'5.0'`, `'+5'`, `'5e0'`, `' 5'` to 5.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#195](https://github.com/kqanGit/eshop-sut/issues/195)
 
 ## BUG-API3-06 — [API3][SEC-02] The token of a deleted user is still accepted
 - Linked TC: TC-API3-ST-04, ST-08, EXT-01 · Severity: High
@@ -71,7 +71,7 @@ Common environment: Windows 11, Node v24.9.0, Newman 6.2.3, backend `http://loca
 - Actual: both calls `200`. (The deleted account is not re-created, and the old token does not see a newly registered user — ids are not reused.)
 - Root cause (source inspection): `authenticateToken` only verifies the JWT signature; it never checks that `req.user.id` still exists.
 - Same root cause as API2 TC-API2-ST-06 (stale token on `POST /api/cart`) — report once, linking both test cases.
-- GitHub Issue: pending
+- GitHub Issue: [kqanGit/eshop-sut#188](https://github.com/kqanGit/eshop-sut/issues/188) (existing issue by Quang — duplicate, not re-filed)
 
 ## Failures closed as spec ambiguity (not bugs) — tester, CHECKPOINT 8
 | TC | Assumption | Actual |
