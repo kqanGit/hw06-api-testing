@@ -43,5 +43,4 @@ TC-API2-SEC-06,user,application/json,"{""id"":""1' OR '1'='1"",""name"":""iPhone
 TC-API2-SEC-07,user,application/json,"{""id"":1,""name"":""' OR 1=1--"",""price"":30000000,""quantity"":1}",2xx|400,catalogue_or_reject,1,1,,yes,,
 TC-API2-SEC-09,user,application/json,"{""id"":1,""name"":""<script>alert(1)</script>"",""price"":30000000,""quantity"":1}",2xx|400,catalogue_or_reject,1,1,,,,
 TC-API2-SCH-01,user,application/json,"{""id"":2,""name"":""Samsung Galaxy S24 Ultra"",""price"":28000000,""quantity"":1}",2xx,added,2,1,,,yes,
-TC-API2-SCH-02,user,application/json,"{""id"":3,""name"":""MacBook Pro M3"",""price"":45000000,""quantity"":1}",2xx,added,3,1,,,,yes
 TC-API2-EXT-05,user,application/json,"{""id"":1,""name"":""iPhone 15 Pro Max"",""price"":30000000,""quantity"":""abc""}",400,unchanged,,,yes,,,

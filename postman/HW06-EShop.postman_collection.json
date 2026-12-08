@@ -3309,6 +3309,72 @@
                   }
                 }
               ]
+            },
+            {
+              "name": "TC-API2-SCH-02 cart schema (new user)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Authorization",
+                    "value": "Bearer {{sch02Token}}"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "url": "{{baseUrl}}/api/cart",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"id\":3,\"name\":\"MacBook Pro M3\",\"price\":45000000,\"quantity\":1}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                }
+              },
+              "event": [
+                {
+                  "listen": "prerequest",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"Content-Type\": \"application/json\", \"X-Student-Id\": String(pm.environment.get(\"studentId\")) };",
+                      "const em = \"qa_sch02_\" + Date.now() + \"@test.com\";",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/register\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ name: \"QA sch02\", email: em, password: \"Password123!\" }) } }, (e1, r1) => {",
+                      "    pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/login\", method: \"POST\", header: H, body: { mode: \"raw\", raw: JSON.stringify({ email: em, password: \"Password123!\" }) } }, (e2, r2) => {",
+                      "        let j = {}; try { j = r2.json(); } catch (x) {}",
+                      "        pm.environment.set(\"sch02Token\", j.token); pm.environment.set(\"sch02Id\", j.user && j.user.id); pm.environment.set(\"sch02Email\", em);",
+                      "        console.log(\"SETUP new user \" + em + \" register \" + (r1 && r1.code) + \" login \" + (r2 && r2.code));",
+                      "    });",
+                      "});",
+                      ""
+                    ]
+                  }
+                },
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "const H = { \"X-Student-Id\": String(pm.environment.get(\"studentId\")), Authorization: \"Bearer \" + pm.environment.get(\"sch02Token\") };",
+                      "const code = pm.response.code;",
+                      "console.log(\"TC-API2-SCH-02 -> \" + code + \" \" + pm.response.text().slice(0, 300));",
+                      "pm.sendRequest({ url: pm.environment.get(\"baseUrl\") + \"/api/cart\", method: \"GET\", header: H }, (e, r) => {",
+                      "    let j = null; try { j = r.json(); } catch (x) {}",
+                      "    console.log(\"cart (\" + (r && r.code) + \"): \" + (r ? r.text().slice(0, 400) : e));",
+                      "    pm.test(\"TC-API2-SCH-02 status 2xx\", () => pm.expect(code).to.be.within(200, 299));",
+                      "    pm.test(\"TC-API2-SCH-02 GET /api/cart matches cart schema (array)\", () => {",
+                      "        pm.expect(r.json()).to.have.jsonSchema({ type: \"array\", items: { type: \"object\", required: [\"id\", \"name\", \"price\", \"quantity\"],",
+                      "            properties: { id: { type: \"integer\" }, name: { type: \"string\" }, price: { type: \"number\", exclusiveMinimum: 0 }, quantity: { type: \"integer\", minimum: 1 } } } });",
+                      "    });",
+                      "});"
+                    ]
+                  }
+                }
+              ]
             }
           ]
         }
