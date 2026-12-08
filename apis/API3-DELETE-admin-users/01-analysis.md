@@ -43,6 +43,9 @@ Out of scope: the admin UI page (FR-19 list rendering, confirmation dialog if an
 | A12 | Request carries a body / query string | Ignored (DELETE has no defined body semantics) | RFC 9110 §9.3.5 |
 | A13 | Can an email be re-registered after its user is deleted? | recorded only | Spec silent; FR-01 "Email … duy nhất" applies to existing users |
 | A15 | `:id` with a leading zero (`07`) | Record only: deleting user 7 or `400`/`404` both accepted; Fail on `5xx` or a different user deleted | Tester decision Q-G (a), CHECKPOINT 3 |
+| A16 | Deleting X changes nobody else's data (orders of other users) | Other users' orders unchanged — asserted (EXT-02) | FR-19 deletes **one** user · added in Step 8 (G2) |
+| A17 | A newly registered user starts with an empty cart | Asserted, even if the user id is reused (EXT-04) | FR-07 cart is per user (API2 A12) · Step 8 (G4) |
+| A18 | `forgot-password` with a deleted user's email | `400`/`404`, no `resetToken`; in any case the account must not become usable again (EXT-05) | FR-03 "Email đã đăng ký" — a deleted email is no longer registered · Step 8 (G7) |
 | A14 | Response must not leak a password / hash or stack trace | Asserted on every response | Q7 (FR-19 "không lộ mật khẩu"), SEC-01 |
 
 ## 1. Inputs, state, outputs
