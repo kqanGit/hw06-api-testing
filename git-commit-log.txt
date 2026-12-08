@@ -1,0 +1,34 @@
+efd2a72 2026-12-08 11:20:29 +0700 23120337 docs: self-assessment 100, PDF exports of main report, audit and critique
+8e93744 2026-12-08 11:00:11 +0700 23120337 docs(ai): audit verdicts and reasoning A1-A46, accuracy summary
+d860f15 2026-12-08 10:54:51 +0700 23120337 docs(ai): AI critique from the student's main point, audit row A46
+cd0f867 2026-12-08 10:51:21 +0700 23120337 docs: Postman console screenshot with X-Student-Id
+c023bac 2026-12-08 10:25:16 +0700 23120337 docs(agent-skill): self-drawn generator diagram, pseudocode aligned to it
+682097c 2026-12-08 10:10:43 +0700 23120337 docs: main report, README test summary and links, audit row A44
+35bd424 2026-12-08 10:06:12 +0700 23120337 docs: CI/CD report with the two sample runs
+7eedcf7 2026-12-08 10:06:38 +0700 23120337 Revert "ci: add TC-API3-DP-12 ..." – back to the green regression suite after sample run 2
+7bbd6e5 2026-12-08 10:03:59 +0700 23120337 ci: add TC-API3-DP-12 (known bug #191) to the CI suite (expected: exactly 1 test case failing)
+6f85312 2026-12-08 10:02:40 +0700 23120337 ci: Newman CI suite = all passing test cases of API1-3 (expected: all green)
+42ca25f 2026-12-08 10:02:40 +0700 23120337 test(API1): screenshots of failed cases for the GitHub issues
+6cc9f32 2026-12-08 09:48:45 +0700 23120337 docs(API2): link GitHub issues #196-#201 (BUG-API2-06 = #162, BUG-API2-07 = #188)
+647329d 2026-12-08 09:44:18 +0700 23120337 fix(API2): Bug_ID format for existing issues (#162, #188)
+1ba813d 2026-12-08 09:44:03 +0700 23120337 docs(API2): CHECKPOINT 8 verdicts, SCH-02 test fix + re-run, bug drafts BUG-API2-01..08
+2d53265 2026-12-08 09:18:59 +0700 23120337 docs(API3): link GitHub issues #191-#195 (BUG-API3-06 = existing #188)
+b63d847 2026-12-08 09:16:05 +0700 23120337 docs(API3): CHECKPOINT 8 verdicts and bug drafts BUG-API3-01..06
+0656030 2026-12-08 09:13:33 +0700 23120337 test(API3): execute with Newman (run 3: 18 pass / 33 fail, verdicts pending)
+b7ea878 2026-12-08 08:57:57 +0700 23120337 docs(API3): tester's reason why the AI missed EXT-01..05
+41bda4a 2026-12-08 08:57:47 +0700 23120337 feat(API3): human extension EXT-01..05
+700bf20 2026-12-08 08:49:05 +0700 23120337 docs(API3): audit AI test cases (39 VALID / 7 INVALID / 5 INCOMPLETE)
+98752ae 2026-12-08 08:35:16 +0700 23120337 feat(API3): AI-generated test cases (51)
+37e49e4 2026-12-08 08:34:47 +0700 23120337 docs(API3): analysis steps 1-5
+cc807c4 2026-12-07 23:45:42 +0700 23120337 test(API2): execute with Newman (run 3: 15 pass / 54 fail, verdicts pending)
+bcb505a 2026-12-07 22:36:09 +0700 23120337 docs(API2): tester's reason why the AI missed EXT-01..05
+5216709 2026-12-07 22:35:52 +0700 23120337 feat(API2): human extension test cases (EXT-01..05)
+a11a7fa 2026-12-07 22:31:52 +0700 23120337 docs(API2): audit AI test cases (56 VALID, 8 INCOMPLETE, 3 INVALID)
+03ad213 2026-12-07 22:29:33 +0700 23120337 feat(API2): AI-generated test cases (67: DP 34, BVA 10, ST 7, SEC 9, SCH 7)
+3b360e7 2026-12-07 22:28:20 +0700 23120337 docs(API2): analysis steps 1-5 (I/O, partitions, BVA, state model, security & schema)
+0862ecb 2026-12-07 21:53:48 +0700 23120337 test(API1): execute with Newman
+8e514a6 2026-12-07 21:16:00 +0700 23120337 feat(API1): human extension test cases
+7ded8ba 2026-12-07 20:58:32 +0700 23120337 docs(API1): audit AI test cases
+3225271 2026-12-07 20:36:12 +0700 23120337 feat(API1): AI-generated test cases
+197e121 2026-12-07 20:36:12 +0700 23120337 docs(API1): spec analysis - inputs/outputs, partitions, BVA, state model, security & schema
+f8ef076 2026-12-07 20:36:11 +0700 23120337 chore: repo scaffold, api-test-design skill, Postman/Newman and CI setup
