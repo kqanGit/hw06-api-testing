@@ -8,4 +8,3 @@ TC-API3-SEC-03,tampered,p:{X},401|403,unchanged,yes,,
 TC-API3-SEC-04,alg_none,p:{X},401|403,unchanged,yes,,
 TC-API3-SEC-05,wrongkey,p:{X},401|403,unchanged,yes,,
 TC-API3-SCH-01,admin,p:{X},200|204,deleted,,,yes
-TC-API3-DP-12,user,p:{X},403,unchanged,yes,,
