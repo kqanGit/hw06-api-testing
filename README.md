@@ -45,7 +45,7 @@ Executed also includes 12 `Audit-fix` rows (API1 8, API3 4). "Failed" includes 1
 
 - Newman HTML reports: `reports/newman/`
 - CI/CD report: `reports/ci-cd-report.md` · passing run: https://github.com/kqanGit/hw06-api-testing/actions/runs/47975727462 · failing run: https://github.com/kqanGit/hw06-api-testing/actions/runs/47975838330
-- Agent Skill demo video (optional): `<YouTube link>`
+- Agent Skill demo video: https://youtu.be/00sYvMkAD8g
 
 ## Contents
 

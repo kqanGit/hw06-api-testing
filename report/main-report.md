@@ -230,7 +230,7 @@ Numbers computed from `apis/*/test-cases.csv` (`testcases/HW06_TestCases.xlsx` �
   The spec and SRS feed five analysis processes (Input/Output/State, equivalence classes, BVA, state transitions, security checklist); the tester decides at every process before anything crosses into test cases; test cases loop back to the analysis when gaps are found.
 - Pseudocode: `agent-skill/pseudocode.md`
 - Implementation: the Agent Skill `skills/api-test-design/SKILL.md` — the generator used for all three APIs above: spec + SRS + endpoint in → analysis (I/O, partitions, BVA, state, security, schema) → generated test cases → human audit → extension → Postman data file / Flow requests → Newman → failure review → bug reports. Every step stops at a human checkpoint; the audit rows A1–A43 in `ai/audit-report.md` are the trace of its use.
-- Demo video (optional): —
+- Demo video: https://youtu.be/00sYvMkAD8g
 
 ## 11. AI audit summary & AI critique
 - `ai/audit-report.md`: 43 interactions (A1–A43), each with tool / model, date, prompt verbatim, AI output (or the artifact it produced), verdict, reasoning and student fix.
